@@ -15,8 +15,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko" className={`${pretendard.variable} ${notoSerifKr.variable}`}>
-      <body className="font-sans antialiased">{children}</body>
+    // suppressHydrationWarning: 브라우저 확장 프로그램이 <html>/<body>에 속성을 주입해 생기는 경고 억제 (이 요소 한 단계만 적용)
+    <html lang="ko" className={`${pretendard.variable} ${notoSerifKr.variable}`} suppressHydrationWarning>
+      <body className="font-sans antialiased" suppressHydrationWarning>{children}</body>
     </html>
   );
 }
