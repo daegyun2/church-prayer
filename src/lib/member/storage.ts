@@ -1,0 +1,57 @@
+'use client';
+
+// localStorage 키 (행사 slug별로 분리 → 내년 행사에서 섞이지 않음)
+import { EVENT_SLUG } from '@/lib/publicEnv';
+
+const prefix = `cp:${EVENT_SLUG}:`;
+export const STORAGE_KEYS = {
+  deviceId: 'cp:device_id', // 기기 UUID는 행사와 무관하게 유지
+  name: `${prefix}name`,
+  consented: `${prefix}consented`,
+  prayerDraft: `${prefix}prayer_draft`,
+  outbox: `${prefix}outbox`,
+  namePublic: `${prefix}name_public`,
+} as const;
+
+export function readStorage(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    // 사파리 개인정보 보호 모드 등: 저장 실패는 무시 (기능은 계속 동작)
+  }
+}
+
+/** crypto.randomUUID 미지원 구형 브라우저 대비 */
+export function newUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function getOrCreateDeviceId(): string {
+  const existing = readStorage(STORAGE_KEYS.deviceId);
+  if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
+  const id = newUuid();
+  writeStorage(STORAGE_KEYS.deviceId, id);
+  return id;
+}
+
+/** 서버(char_length)와 같은 방식으로 글자 수 계산: 코드포인트 단위 */
+export function charCount(text: string): number {
+  return Array.from(text).length;
+}

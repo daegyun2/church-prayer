@@ -5,6 +5,8 @@
 html,
 body {
   -webkit-tap-highlight-color: transparent;
+  background: #0a0f1f;
+  color: #fbf7ee;
 }
 
 /* 줄바꿈 원문 유지 + 긴 단어도 잘리지 않게 */
