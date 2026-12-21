@@ -1,0 +1,966 @@
+-- =====================================================================
+-- 복음의 빛, 기도의 빛 — Supabase 스키마 (재실행 가능)
+-- SQL Editor에서 전체 실행. IF NOT EXISTS / CREATE OR REPLACE로 여러 번 실행해도 안전하다.
+-- 시간은 모두 UTC(timestamptz)로 저장하고 화면·엑셀에서 KST로 표시한다.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 0. 공통: 기본 설정값
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.default_event_settings()
+RETURNS jsonb
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT '{
+    "prayer_open": false, "chat_open": false,
+    "prayer_moderation": "approval", "chat_moderation": "auto",
+    "private_content_display": "hide",
+    "display_mode": "guide",
+    "prayer_playing": true, "chat_playing": true, "chat_visible": true,
+    "prayer_font_px": 44, "chat_font_px": 30,
+    "prayer_speed": 40, "chat_speed": 60,
+    "prayer_repeat": true,
+    "prayer_max_len": 500, "chat_max_len": 100,
+    "retention_until": null
+  }'::jsonb
+$$;
+
+-- ---------------------------------------------------------------------
+-- 1. 테이블
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL DEFAULT '',
+  year INTEGER NOT NULL DEFAULT EXTRACT(YEAR FROM NOW())::INTEGER,
+  slogan TEXT NOT NULL DEFAULT '',
+  closing_message TEXT NOT NULL DEFAULT '',
+  settings JSONB NOT NULL DEFAULT public.default_event_settings(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 참가자(기기 UUID). 같은 기기가 내년 행사에도 접속할 수 있으므로 PK는 (event_id, id)
+CREATE TABLE IF NOT EXISTS public.participants (
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  id UUID NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  consented_at TIMESTAMPTZ,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  ip_hash TEXT,
+  last_prayer_at TIMESTAMPTZ,
+  last_chat_at TIMESTAMPTZ,
+  PRIMARY KEY (event_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_participants_last_seen ON public.participants (event_id, last_seen_at);
+
+CREATE TABLE IF NOT EXISTS public.prayers (
+  seq BIGSERIAL PRIMARY KEY,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  participant_id UUID NOT NULL,
+  author_name TEXT NOT NULL,
+  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2000),
+  name_public BOOLEAN NOT NULL DEFAULT TRUE,
+  content_public BOOLEAN NOT NULL DEFAULT TRUE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'hidden', 'deleted')),
+  approved_seq BIGINT,
+  approved_at TIMESTAMPTZ,
+  display_status TEXT NOT NULL DEFAULT 'waiting' CHECK (display_status IN ('waiting', 'displayed', 'skipped')),
+  displayed_at TIMESTAMPTZ,
+  flagged BOOLEAN NOT NULL DEFAULT FALSE,
+  flag_reasons TEXT[] NOT NULL DEFAULT '{}',
+  client_request_id UUID NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  FOREIGN KEY (event_id, participant_id) REFERENCES public.participants(event_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_prayers_queue ON public.prayers (event_id, status, approved_seq);
+CREATE INDEX IF NOT EXISTS idx_prayers_created ON public.prayers (event_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_prayers_participant ON public.prayers (event_id, participant_id);
+
+CREATE TABLE IF NOT EXISTS public.chats (
+  seq BIGSERIAL PRIMARY KEY,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  participant_id UUID NOT NULL,
+  author_name TEXT NOT NULL,
+  name_public BOOLEAN NOT NULL DEFAULT TRUE,
+  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 1000),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'visible', 'hidden', 'deleted')),
+  approved_seq BIGINT,
+  display_status TEXT NOT NULL DEFAULT 'waiting' CHECK (display_status IN ('waiting', 'displayed')),
+  displayed_at TIMESTAMPTZ,
+  flagged BOOLEAN NOT NULL DEFAULT FALSE,
+  flag_reasons TEXT[] NOT NULL DEFAULT '{}',
+  client_request_id UUID NOT NULL UNIQUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  FOREIGN KEY (event_id, participant_id) REFERENCES public.participants(event_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_chats_queue ON public.chats (event_id, status, approved_seq);
+CREATE INDEX IF NOT EXISTS idx_chats_created ON public.chats (event_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_chats_participant ON public.chats (event_id, participant_id, created_at);
+
+-- 성도 폰 공개 피드 (anon SELECT 허용, 개인정보 최소: 표시 이름 + 내용만)
+-- feed_seq = chats.approved_seq. 늦게 승인된 채팅도 폰 폴링(feed_seq > lastSeq)에 잡히도록
+CREATE TABLE IF NOT EXISTS public.chat_feed (
+  feed_seq BIGINT PRIMARY KEY,
+  chat_seq BIGINT NOT NULL UNIQUE,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_feed_event_seq ON public.chat_feed (event_id, feed_seq);
+
+CREATE TABLE IF NOT EXISTS public.display_state (
+  event_id UUID PRIMARY KEY REFERENCES public.events(id) ON DELETE CASCADE,
+  prayer_cursor BIGINT NOT NULL DEFAULT 0,
+  chat_cursor BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.banned_words (
+  word TEXT PRIMARY KEY CHECK (char_length(word) BETWEEN 1 AND 50)
+);
+
+-- church-cafe와 동일 구조
+CREATE TABLE IF NOT EXISTS public.admin_login_attempts (
+  ip_hash TEXT PRIMARY KEY,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  locked_until TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 개인정보 0% 경량 실시간 신호 (LED/관리자만 구독)
+CREATE TABLE IF NOT EXISTS public.realtime_signals (
+  id TEXT PRIMARY KEY,
+  version BIGINT NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO public.realtime_signals (id, version)
+VALUES ('prayers', 1), ('chats', 1), ('settings', 1)
+ON CONFLICT (id) DO NOTHING;
+
+-- 승인 순서 전역 시퀀스 (승인 시점 / 자동 모드는 INSERT 시점에 부여)
+CREATE SEQUENCE IF NOT EXISTS public.approval_seq;
+
+-- ---------------------------------------------------------------------
+-- 2. 트리거
+-- ---------------------------------------------------------------------
+
+-- 실시간 신호 version 증가 (STATEMENT 단위)
+-- LED 커서 보고처럼 신호가 필요 없는 갱신은 set_config('app.skip_signal','on',true)로 생략
+CREATE OR REPLACE FUNCTION public.bump_realtime_signal()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF COALESCE(current_setting('app.skip_signal', true), '') = 'on' THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO public.realtime_signals (id, version, updated_at)
+  VALUES (TG_ARGV[0], 1, NOW())
+  ON CONFLICT (id) DO UPDATE
+    SET version = public.realtime_signals.version + 1,
+        updated_at = NOW();
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prayers_realtime_signal ON public.prayers;
+CREATE TRIGGER trg_prayers_realtime_signal
+  AFTER INSERT OR UPDATE OR DELETE ON public.prayers
+  FOR EACH STATEMENT EXECUTE FUNCTION public.bump_realtime_signal('prayers');
+
+DROP TRIGGER IF EXISTS trg_chats_realtime_signal ON public.chats;
+CREATE TRIGGER trg_chats_realtime_signal
+  AFTER INSERT OR UPDATE OR DELETE ON public.chats
+  FOR EACH STATEMENT EXECUTE FUNCTION public.bump_realtime_signal('chats');
+
+DROP TRIGGER IF EXISTS trg_events_realtime_signal ON public.events;
+CREATE TRIGGER trg_events_realtime_signal
+  AFTER INSERT OR UPDATE OR DELETE ON public.events
+  FOR EACH STATEMENT EXECUTE FUNCTION public.bump_realtime_signal('settings');
+
+-- chats → chat_feed 동기화: visible이면 넣고(또는 갱신), 그 외 상태면 뺀다
+CREATE OR REPLACE FUNCTION public.sync_chat_feed()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM public.chat_feed WHERE chat_seq = OLD.seq;
+    RETURN NULL;
+  END IF;
+
+  IF NEW.status = 'visible' AND NEW.approved_seq IS NOT NULL THEN
+    DELETE FROM public.chat_feed WHERE chat_seq = NEW.seq AND feed_seq <> NEW.approved_seq;
+    INSERT INTO public.chat_feed (feed_seq, chat_seq, event_id, display_name, content, created_at)
+    VALUES (
+      NEW.approved_seq, NEW.seq, NEW.event_id,
+      CASE WHEN NEW.name_public THEN NEW.author_name ELSE '익명' END,
+      NEW.content, NEW.created_at
+    )
+    ON CONFLICT (feed_seq) DO UPDATE
+      SET display_name = EXCLUDED.display_name,
+          content = EXCLUDED.content;
+  ELSE
+    DELETE FROM public.chat_feed WHERE chat_seq = NEW.seq;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_chats_sync_feed ON public.chats;
+CREATE TRIGGER trg_chats_sync_feed
+  AFTER INSERT OR UPDATE OF status, approved_seq, name_public, content, author_name OR DELETE ON public.chats
+  FOR EACH ROW EXECUTE FUNCTION public.sync_chat_feed();
+
+-- ---------------------------------------------------------------------
+-- 3. 내부 헬퍼
+-- ---------------------------------------------------------------------
+
+-- 행사 조회 + 설정 기본값 병합
+CREATE OR REPLACE FUNCTION public.get_event_with_settings(p_event_slug TEXT)
+RETURNS TABLE (event_id UUID, settings JSONB)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT e.id, public.default_event_settings() || e.settings
+  FROM public.events e
+  WHERE e.slug = p_event_slug
+$$;
+
+-- 금칙어 + 개인정보 패턴 감지 → 사유 배열 (빈 배열이면 정상)
+CREATE OR REPLACE FUNCTION public.detect_flags(p_content TEXT)
+RETURNS TEXT[]
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_reasons TEXT[] := '{}';
+  v_text TEXT := COALESCE(p_content, '');
+  v_rest TEXT;
+  v_word TEXT;
+BEGIN
+  FOR v_word IN
+    SELECT w.word FROM public.banned_words w
+    WHERE position(lower(w.word) IN lower(v_text)) > 0
+    ORDER BY w.word
+  LOOP
+    v_reasons := v_reasons || ('금칙어:' || v_word);
+  END LOOP;
+
+  -- 개인정보 패턴: 휴대폰 → 주민번호 → 이메일 → 계좌번호 순으로 감지 후 제거(중복 감지 방지)
+  v_rest := v_text;
+  IF v_rest ~ '01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}' THEN
+    v_reasons := v_reasons || '휴대폰번호'::TEXT;
+    v_rest := regexp_replace(v_rest, '01[016789][-. ]?[0-9]{3,4}[-. ]?[0-9]{4}', ' ', 'g');
+  END IF;
+  IF v_rest ~ '[0-9]{2}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])[- ]?[1-8][0-9]{6}' THEN
+    v_reasons := v_reasons || '주민등록번호'::TEXT;
+    v_rest := regexp_replace(v_rest, '[0-9]{6}[- ]?[0-9]{7}', ' ', 'g');
+  END IF;
+  IF v_rest ~* '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}' THEN
+    v_reasons := v_reasons || '이메일'::TEXT;
+  END IF;
+  IF v_rest ~ '[0-9]{2,6}-[0-9]{2,6}-[0-9]{2,8}' OR v_rest ~ '[0-9]{10,14}' THEN
+    v_reasons := v_reasons || '계좌번호'::TEXT;
+  END IF;
+
+  RETURN v_reasons;
+END;
+$$;
+
+-- 비공개 기도의 송출 상태 결정: hide 모드면 skipped
+CREATE OR REPLACE FUNCTION public.prayer_display_status_for(p_content_public BOOLEAN, p_settings JSONB)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT CASE
+    WHEN NOT p_content_public AND COALESCE(p_settings->>'private_content_display', 'hide') = 'hide' THEN 'skipped'
+    ELSE 'waiting'
+  END
+$$;
+
+-- ---------------------------------------------------------------------
+-- 4. 성도용 RPC (Vercel API가 service_role로 호출, touch_participant만 anon 직접)
+-- ---------------------------------------------------------------------
+
+-- 동의 + 이름 등록/변경
+CREATE OR REPLACE FUNCTION public.consent_participant(
+  p_event_slug TEXT,
+  p_participant_id UUID,
+  p_name TEXT,
+  p_ip_hash TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_name TEXT := btrim(COALESCE(p_name, ''));
+  v_row public.participants%ROWTYPE;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+  IF char_length(v_name) < 1 OR char_length(v_name) > 20 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'invalid_name');
+  END IF;
+
+  INSERT INTO public.participants (event_id, id, name, consented_at, ip_hash)
+  VALUES (v_event_id, p_participant_id, v_name, NOW(), p_ip_hash)
+  ON CONFLICT (event_id, id) DO UPDATE
+    SET name = EXCLUDED.name,
+        consented_at = COALESCE(public.participants.consented_at, EXCLUDED.consented_at),
+        ip_hash = COALESCE(EXCLUDED.ip_hash, public.participants.ip_hash),
+        last_seen_at = NOW()
+  RETURNING * INTO v_row;
+
+  RETURN jsonb_build_object('ok', true, 'code', 'ok', 'name', v_row.name, 'blocked', v_row.is_blocked);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_prayer(
+  p_event_slug TEXT,
+  p_participant_id UUID,
+  p_name TEXT,
+  p_content TEXT,
+  p_name_public BOOLEAN,
+  p_content_public BOOLEAN,
+  p_client_request_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_participant public.participants%ROWTYPE;
+  v_existing public.prayers%ROWTYPE;
+  v_content TEXT := btrim(replace(COALESCE(p_content, ''), E'\r\n', E'\n'), E' \t\n');
+  v_name TEXT := btrim(COALESCE(p_name, ''));
+  v_len INTEGER;
+  v_max_len INTEGER;
+  v_flags TEXT[];
+  v_status TEXT;
+  v_approved_seq BIGINT;
+  v_seq BIGINT;
+BEGIN
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+
+  -- 재전송 중복: 이미 저장된 요청이면 기존 행을 그대로 성공 반환 (마감 이후 재전송도 성공 처리)
+  SELECT * INTO v_existing FROM public.prayers WHERE client_request_id = p_client_request_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
+
+  IF NOT COALESCE((v_settings->>'prayer_open')::BOOLEAN, false) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'closed');
+  END IF;
+
+  -- 참가자 행 잠금 → 같은 기기의 동시 요청 직렬화 (속도 제한 경쟁 조건 방지)
+  SELECT * INTO v_participant FROM public.participants
+  WHERE event_id = v_event_id AND id = p_participant_id
+  FOR UPDATE;
+  IF NOT FOUND OR v_participant.consented_at IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'no_consent');
+  END IF;
+  IF v_participant.is_blocked THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'blocked');
+  END IF;
+
+  v_max_len := LEAST(COALESCE((v_settings->>'prayer_max_len')::INTEGER, 500), 2000);
+  v_len := char_length(v_content);
+  IF v_len < 1 OR v_len > v_max_len THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'invalid_length', 'max_len', v_max_len);
+  END IF;
+
+  IF v_participant.last_prayer_at IS NOT NULL AND v_participant.last_prayer_at > NOW() - INTERVAL '10 seconds' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'rate_limited',
+      'retry_after', CEIL(EXTRACT(EPOCH FROM (v_participant.last_prayer_at + INTERVAL '10 seconds' - NOW())))::INTEGER);
+  END IF;
+
+  IF char_length(v_name) < 1 OR char_length(v_name) > 20 THEN
+    v_name := v_participant.name;
+  END IF;
+
+  v_flags := public.detect_flags(v_content);
+  IF v_settings->>'prayer_moderation' = 'auto' AND cardinality(v_flags) = 0 THEN
+    v_status := 'approved';
+    v_approved_seq := nextval('public.approval_seq');
+  ELSE
+    v_status := 'pending';
+  END IF;
+
+  INSERT INTO public.prayers (
+    event_id, participant_id, author_name, content, name_public, content_public,
+    status, approved_seq, approved_at, display_status, flagged, flag_reasons, client_request_id
+  ) VALUES (
+    v_event_id, p_participant_id, v_name, v_content, COALESCE(p_name_public, true), COALESCE(p_content_public, true),
+    v_status, v_approved_seq, CASE WHEN v_approved_seq IS NULL THEN NULL ELSE NOW() END,
+    public.prayer_display_status_for(COALESCE(p_content_public, true), v_settings),
+    cardinality(v_flags) > 0, v_flags, p_client_request_id
+  )
+  ON CONFLICT (client_request_id) DO NOTHING
+  RETURNING seq INTO v_seq;
+
+  IF v_seq IS NULL THEN
+    SELECT * INTO v_existing FROM public.prayers WHERE client_request_id = p_client_request_id;
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
+
+  UPDATE public.participants
+  SET last_prayer_at = NOW(), last_seen_at = NOW(), name = v_name
+  WHERE event_id = v_event_id AND id = p_participant_id;
+
+  RETURN jsonb_build_object('ok', true, 'code', 'ok', 'seq', v_seq, 'status', v_status);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_chat(
+  p_event_slug TEXT,
+  p_participant_id UUID,
+  p_name TEXT,
+  p_content TEXT,
+  p_name_public BOOLEAN,
+  p_client_request_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_participant public.participants%ROWTYPE;
+  v_existing public.chats%ROWTYPE;
+  v_content TEXT := btrim(regexp_replace(COALESCE(p_content, ''), '[\r\n]+', ' ', 'g'));
+  v_name TEXT := btrim(COALESCE(p_name, ''));
+  v_len INTEGER;
+  v_max_len INTEGER;
+  v_recent INTEGER;
+  v_flags TEXT[];
+  v_status TEXT;
+  v_approved_seq BIGINT;
+  v_seq BIGINT;
+BEGIN
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+
+  SELECT * INTO v_existing FROM public.chats WHERE client_request_id = p_client_request_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
+
+  IF NOT COALESCE((v_settings->>'chat_open')::BOOLEAN, false) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'closed');
+  END IF;
+
+  SELECT * INTO v_participant FROM public.participants
+  WHERE event_id = v_event_id AND id = p_participant_id
+  FOR UPDATE;
+  IF NOT FOUND OR v_participant.consented_at IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'no_consent');
+  END IF;
+  IF v_participant.is_blocked THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'blocked');
+  END IF;
+
+  v_max_len := LEAST(COALESCE((v_settings->>'chat_max_len')::INTEGER, 100), 1000);
+  v_len := char_length(v_content);
+  IF v_len < 1 OR v_len > v_max_len THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'invalid_length', 'max_len', v_max_len);
+  END IF;
+
+  -- 속도 제한 (기기 UUID 기준): 2초 1건 + 분당 20건
+  IF v_participant.last_chat_at IS NOT NULL AND v_participant.last_chat_at > NOW() - INTERVAL '2 seconds' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'rate_limited', 'retry_after', 2);
+  END IF;
+  SELECT count(*) INTO v_recent FROM public.chats
+  WHERE event_id = v_event_id AND participant_id = p_participant_id AND created_at > NOW() - INTERVAL '1 minute';
+  IF v_recent >= 20 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'rate_limited', 'retry_after', 30);
+  END IF;
+
+  IF char_length(v_name) < 1 OR char_length(v_name) > 20 THEN
+    v_name := v_participant.name;
+  END IF;
+
+  v_flags := public.detect_flags(v_content);
+  IF v_settings->>'chat_moderation' = 'auto' AND cardinality(v_flags) = 0 THEN
+    v_status := 'visible';
+    v_approved_seq := nextval('public.approval_seq');
+  ELSE
+    v_status := 'pending';
+  END IF;
+
+  INSERT INTO public.chats (
+    event_id, participant_id, author_name, name_public, content,
+    status, approved_seq, flagged, flag_reasons, client_request_id
+  ) VALUES (
+    v_event_id, p_participant_id, v_name, COALESCE(p_name_public, true), v_content,
+    v_status, v_approved_seq, cardinality(v_flags) > 0, v_flags, p_client_request_id
+  )
+  ON CONFLICT (client_request_id) DO NOTHING
+  RETURNING seq INTO v_seq;
+
+  IF v_seq IS NULL THEN
+    SELECT * INTO v_existing FROM public.chats WHERE client_request_id = p_client_request_id;
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
+
+  UPDATE public.participants
+  SET last_chat_at = NOW(), last_seen_at = NOW(), name = v_name
+  WHERE event_id = v_event_id AND id = p_participant_id;
+
+  RETURN jsonb_build_object('ok', true, 'code', 'ok', 'seq', v_seq, 'status', v_status);
+END;
+$$;
+
+-- heartbeat: 폰이 Supabase에 직접 호출 (anon). 기존 참가자만 갱신, 20초 이내 재호출은 UPDATE 생략
+CREATE OR REPLACE FUNCTION public.touch_participant(p_event_slug TEXT, p_participant_id UUID)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  UPDATE public.participants p
+  SET last_seen_at = NOW()
+  FROM public.events e
+  WHERE e.slug = p_event_slug
+    AND p.event_id = e.id
+    AND p.id = p_participant_id
+    AND p.last_seen_at < NOW() - INTERVAL '20 seconds'
+$$;
+
+-- ---------------------------------------------------------------------
+-- 5. 관리자/디스플레이 RPC (service_role 전용)
+-- ---------------------------------------------------------------------
+
+-- 승인: 넘겨받은 항목을 접수 순서대로 승인 순번 부여 (이미 송출된 항목은 순번 유지)
+CREATE OR REPLACE FUNCTION public.approve_items(p_event_slug TEXT, p_kind TEXT, p_seqs BIGINT[])
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_seq BIGINT;
+  v_count INTEGER := 0;
+BEGIN
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN RETURN 0; END IF;
+
+  IF p_kind = 'prayer' THEN
+    FOR v_seq IN
+      SELECT seq FROM public.prayers
+      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status IN ('pending', 'hidden')
+      ORDER BY seq
+    LOOP
+      UPDATE public.prayers
+      SET status = 'approved',
+          approved_seq = CASE WHEN display_status = 'displayed' AND approved_seq IS NOT NULL
+                              THEN approved_seq ELSE nextval('public.approval_seq') END,
+          approved_at = NOW(),
+          display_status = CASE WHEN display_status = 'displayed' THEN 'displayed'
+                                ELSE public.prayer_display_status_for(content_public, v_settings) END
+      WHERE seq = v_seq;
+      v_count := v_count + 1;
+    END LOOP;
+  ELSIF p_kind = 'chat' THEN
+    FOR v_seq IN
+      SELECT seq FROM public.chats
+      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status IN ('pending', 'hidden')
+      ORDER BY seq
+    LOOP
+      UPDATE public.chats
+      SET status = 'visible',
+          approved_seq = CASE WHEN display_status = 'displayed' AND approved_seq IS NOT NULL
+                              THEN approved_seq ELSE nextval('public.approval_seq') END
+      WHERE seq = v_seq;
+      v_count := v_count + 1;
+    END LOOP;
+  ELSE
+    RAISE EXCEPTION 'invalid kind: %', p_kind;
+  END IF;
+  RETURN v_count;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hide_items(p_event_slug TEXT, p_kind TEXT, p_seqs BIGINT[])
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_count INTEGER;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF p_kind = 'prayer' THEN
+    UPDATE public.prayers SET status = 'hidden'
+    WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status <> 'deleted';
+  ELSIF p_kind = 'chat' THEN
+    UPDATE public.chats SET status = 'hidden'
+    WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status <> 'deleted';
+  ELSE
+    RAISE EXCEPTION 'invalid kind: %', p_kind;
+  END IF;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+
+-- 삭제(soft): 데이터는 남기고 상태만 deleted. 송출·피드에서 제외
+CREATE OR REPLACE FUNCTION public.delete_items(p_event_slug TEXT, p_kind TEXT, p_seqs BIGINT[])
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_count INTEGER;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF p_kind = 'prayer' THEN
+    UPDATE public.prayers SET status = 'deleted' WHERE event_id = v_event_id AND seq = ANY(p_seqs);
+  ELSIF p_kind = 'chat' THEN
+    UPDATE public.chats SET status = 'deleted' WHERE event_id = v_event_id AND seq = ANY(p_seqs);
+  ELSE
+    RAISE EXCEPTION 'invalid kind: %', p_kind;
+  END IF;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$$;
+
+-- 차단/해제. p_hide_items면 그 사용자의 기도·채팅을 모두 숨김
+CREATE OR REPLACE FUNCTION public.block_participant(
+  p_event_slug TEXT,
+  p_participant_id UUID,
+  p_blocked BOOLEAN,
+  p_hide_items BOOLEAN DEFAULT FALSE
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  UPDATE public.participants SET is_blocked = p_blocked
+  WHERE event_id = v_event_id AND id = p_participant_id;
+  IF NOT FOUND THEN RETURN FALSE; END IF;
+
+  IF p_blocked AND p_hide_items THEN
+    UPDATE public.prayers SET status = 'hidden'
+    WHERE event_id = v_event_id AND participant_id = p_participant_id AND status IN ('pending', 'approved');
+    UPDATE public.chats SET status = 'hidden'
+    WHERE event_id = v_event_id AND participant_id = p_participant_id AND status IN ('pending', 'visible');
+  END IF;
+  RETURN TRUE;
+END;
+$$;
+
+-- LED 송출 위치 보고: 커서까지의 항목을 displayed로 표시. p_force면 커서를 되돌릴 수 있음(처음부터 다시)
+CREATE OR REPLACE FUNCTION public.set_display_cursor(
+  p_event_slug TEXT,
+  p_kind TEXT,
+  p_cursor BIGINT,
+  p_force BOOLEAN DEFAULT FALSE
+)
+RETURNS BIGINT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_result BIGINT;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF v_event_id IS NULL THEN RETURN NULL; END IF;
+
+  -- 커서 보고는 LED/관리자에게 신호를 보내지 않는다 (불필요한 재조회 루프 방지)
+  PERFORM set_config('app.skip_signal', 'on', true);
+
+  INSERT INTO public.display_state (event_id) VALUES (v_event_id) ON CONFLICT (event_id) DO NOTHING;
+
+  IF p_kind = 'prayer' THEN
+    UPDATE public.display_state
+    SET prayer_cursor = CASE WHEN p_force THEN GREATEST(p_cursor, 0) ELSE GREATEST(prayer_cursor, p_cursor) END,
+        updated_at = NOW()
+    WHERE event_id = v_event_id
+    RETURNING prayer_cursor INTO v_result;
+
+    UPDATE public.prayers
+    SET display_status = 'displayed', displayed_at = NOW()
+    WHERE event_id = v_event_id AND status = 'approved' AND display_status = 'waiting'
+      AND approved_seq <= v_result;
+  ELSIF p_kind = 'chat' THEN
+    UPDATE public.display_state
+    SET chat_cursor = CASE WHEN p_force THEN GREATEST(p_cursor, 0) ELSE GREATEST(chat_cursor, p_cursor) END,
+        updated_at = NOW()
+    WHERE event_id = v_event_id
+    RETURNING chat_cursor INTO v_result;
+
+    UPDATE public.chats
+    SET display_status = 'displayed', displayed_at = NOW()
+    WHERE event_id = v_event_id AND status = 'visible' AND display_status = 'waiting'
+      AND approved_seq <= v_result;
+  ELSE
+    RAISE EXCEPTION 'invalid kind: %', p_kind;
+  END IF;
+
+  PERFORM set_config('app.skip_signal', 'off', true);
+  RETURN v_result;
+END;
+$$;
+
+-- 설정 변경: p_patch(설정 일부)를 병합, p_meta로 행사명·연도·표어·마무리 메시지 변경
+CREATE OR REPLACE FUNCTION public.update_event_settings(
+  p_event_slug TEXT,
+  p_patch JSONB DEFAULT '{}'::JSONB,
+  p_meta JSONB DEFAULT '{}'::JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event public.events%ROWTYPE;
+  v_old JSONB;
+  v_new JSONB;
+BEGIN
+  SELECT * INTO v_event FROM public.events WHERE slug = p_event_slug FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+
+  v_old := public.default_event_settings() || v_event.settings;
+  v_new := v_old || COALESCE(p_patch, '{}'::JSONB);
+
+  UPDATE public.events
+  SET settings = v_new,
+      title = COALESCE(p_meta->>'title', title),
+      year = COALESCE((p_meta->>'year')::INTEGER, year),
+      slogan = COALESCE(p_meta->>'slogan', slogan),
+      closing_message = COALESCE(p_meta->>'closing_message', closing_message)
+  WHERE id = v_event.id;
+
+  -- 비공개 기도 표시 방식이 바뀌면 아직 송출 안 된 비공개 기도의 송출 상태를 재계산
+  IF (v_old->>'private_content_display') IS DISTINCT FROM (v_new->>'private_content_display') THEN
+    UPDATE public.prayers
+    SET display_status = public.prayer_display_status_for(content_public, v_new)
+    WHERE event_id = v_event.id AND NOT content_public AND display_status IN ('waiting', 'skipped');
+  END IF;
+
+  RETURN jsonb_build_object('ok', true, 'settings', v_new);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_stats(p_event_slug TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_result JSONB;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF v_event_id IS NULL THEN RETURN NULL; END IF;
+
+  SELECT jsonb_build_object(
+    'online_now', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND last_seen_at > NOW() - INTERVAL '60 seconds'),
+    'participants_total', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND consented_at IS NOT NULL),
+    'prayers_total', p.total, 'prayer_authors', p.authors,
+    'prayers_displayed', p.displayed, 'prayers_waiting', p.waiting,
+    'prayers_pending', p.pending, 'prayers_skipped', p.skipped, 'prayers_hidden', p.hidden,
+    'chats_total', c.total, 'chat_authors', c.authors,
+    'chats_displayed', c.displayed, 'chats_waiting', c.waiting,
+    'chats_pending', c.pending, 'chats_hidden', c.hidden
+  ) INTO v_result
+  FROM (
+    SELECT
+      count(*) FILTER (WHERE status <> 'deleted') AS total,
+      count(DISTINCT participant_id) FILTER (WHERE status <> 'deleted') AS authors,
+      count(*) FILTER (WHERE status = 'approved' AND display_status = 'displayed') AS displayed,
+      count(*) FILTER (WHERE status = 'approved' AND display_status = 'waiting') AS waiting,
+      count(*) FILTER (WHERE status = 'pending') AS pending,
+      count(*) FILTER (WHERE status = 'approved' AND display_status = 'skipped') AS skipped,
+      count(*) FILTER (WHERE status = 'hidden') AS hidden
+    FROM public.prayers WHERE event_id = v_event_id
+  ) p, (
+    SELECT
+      count(*) FILTER (WHERE status <> 'deleted') AS total,
+      count(DISTINCT participant_id) FILTER (WHERE status <> 'deleted') AS authors,
+      count(*) FILTER (WHERE status = 'visible' AND display_status = 'displayed') AS displayed,
+      count(*) FILTER (WHERE status = 'visible' AND display_status = 'waiting') AS waiting,
+      count(*) FILTER (WHERE status = 'pending') AS pending,
+      count(*) FILTER (WHERE status = 'hidden') AS hidden
+    FROM public.chats WHERE event_id = v_event_id
+  ) c;
+
+  RETURN v_result;
+END;
+$$;
+
+-- 행사 데이터 영구 삭제 (행사 자체와 설정은 남김)
+CREATE OR REPLACE FUNCTION public.purge_event_data(p_event_slug TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_prayers INTEGER;
+  v_chats INTEGER;
+  v_participants INTEGER;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+  DELETE FROM public.chat_feed WHERE event_id = v_event_id;
+  DELETE FROM public.prayers WHERE event_id = v_event_id;
+  GET DIAGNOSTICS v_prayers = ROW_COUNT;
+  DELETE FROM public.chats WHERE event_id = v_event_id;
+  GET DIAGNOSTICS v_chats = ROW_COUNT;
+  DELETE FROM public.participants WHERE event_id = v_event_id;
+  GET DIAGNOSTICS v_participants = ROW_COUNT;
+  UPDATE public.display_state SET prayer_cursor = 0, chat_cursor = 0, updated_at = NOW() WHERE event_id = v_event_id;
+  UPDATE public.events SET settings = settings || '{"retention_until": null}'::JSONB WHERE id = v_event_id;
+  RETURN jsonb_build_object('ok', true, 'prayers', v_prayers, 'chats', v_chats, 'participants', v_participants);
+END;
+$$;
+
+-- 보관 기간이 지난 행사 데이터 자동 삭제 (keep-alive 크론이 하루 1회 호출)
+CREATE OR REPLACE FUNCTION public.purge_expired_events()
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_slug TEXT;
+  v_count INTEGER := 0;
+BEGIN
+  FOR v_slug IN
+    SELECT slug FROM public.events
+    WHERE settings->>'retention_until' IS NOT NULL
+      AND (settings->>'retention_until')::TIMESTAMPTZ < NOW()
+  LOOP
+    PERFORM public.purge_event_data(v_slug);
+    v_count := v_count + 1;
+  END LOOP;
+  RETURN v_count;
+END;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 6. RLS / 권한
+-- ---------------------------------------------------------------------
+ALTER TABLE public.events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.participants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.prayers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_feed ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.display_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.banned_words ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_login_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.realtime_signals ENABLE ROW LEVEL SECURITY;
+
+-- anon 허용 예외: chat_feed SELECT, realtime_signals SELECT
+DROP POLICY IF EXISTS "anon read chat_feed" ON public.chat_feed;
+CREATE POLICY "anon read chat_feed" ON public.chat_feed FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "anon read realtime_signals" ON public.realtime_signals;
+CREATE POLICY "anon read realtime_signals" ON public.realtime_signals FOR SELECT TO anon USING (true);
+
+-- 테이블 권한: anon/authenticated는 위 두 테이블 SELECT만
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+GRANT SELECT ON public.chat_feed TO anon;
+GRANT SELECT ON public.realtime_signals TO anon, authenticated;
+
+-- 함수 권한: 기본(PUBLIC) 실행 권한 회수 → service_role 전용. touch_participant만 anon 허용
+DO $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN
+    SELECT p.oid::regprocedure AS sig
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.proname IN (
+        'default_event_settings', 'bump_realtime_signal', 'sync_chat_feed', 'get_event_with_settings',
+        'detect_flags', 'prayer_display_status_for', 'consent_participant', 'submit_prayer', 'submit_chat',
+        'touch_participant', 'approve_items', 'hide_items', 'delete_items', 'block_participant',
+        'set_display_cursor', 'update_event_settings', 'get_stats', 'purge_event_data', 'purge_expired_events'
+      )
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.sig);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', r.sig);
+  END LOOP;
+END $$;
+GRANT EXECUTE ON FUNCTION public.touch_participant(TEXT, UUID) TO anon;
+
+-- ---------------------------------------------------------------------
+-- 7. Realtime: realtime_signals만 공개
+-- ---------------------------------------------------------------------
+ALTER TABLE public.realtime_signals REPLICA IDENTITY FULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'realtime_signals'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.realtime_signals;
+  END IF;
+END $$;
+
+-- ---------------------------------------------------------------------
+-- 8. 시드: 행사 1개 (slug는 NEXT_PUBLIC_EVENT_SLUG와 같아야 함)
+-- ---------------------------------------------------------------------
+INSERT INTO public.events (slug, title, year, slogan, closing_message)
+VALUES ('newyear-2026', '송구영신예배', 2026, '복음의 빛, 기도의 빛', '함께 기도해 주셔서 감사합니다. 새해에도 주님의 은혜가 가득하시길 축복합니다.')
+ON CONFLICT (slug) DO NOTHING;
+
+INSERT INTO public.display_state (event_id)
+SELECT id FROM public.events WHERE slug = 'newyear-2026'
+ON CONFLICT (event_id) DO NOTHING;

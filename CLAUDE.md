@@ -249,6 +249,10 @@ CRON_SECRET=
 - M5가 끝나면 ① 만든 것 ② 사용자가 직접 확인할 것(명령어·URL·SQL) ③ 남은 이슈를 한 번에 보고한다.
 - 계획 상세는 `docs/PLAN.md`.
 
+**DB 변경 안전 규칙 (2026-12-21 추가)**
+- **리허설(12/29) 이후 실제 데이터가 생기면**, `DROP TABLE` / `TRUNCATE` / `DELETE`가 들어간 SQL은 적용 전에 **무엇이 지워지는지 설명하고 사용자에게 물어본 뒤** 실행한다. (`test.sql`도 `DELETE`를 포함하므로 해당)
+- **최초 적용 이후의 스키마 변경은 `schema.sql` 전체를 다시 실행하지 않는다.** 변경분만 담은 별도 마이그레이션 파일(`supabase/migrations/YYYYMMDDHHMM_<이름>.sql`)을 만들어 `apply_migration`으로 적용하고, 같은 내용을 `schema.sql`에도 반영해 둔다(새 프로젝트 셋업용).
+
 | # | 목표 | 완료 기준 |
 |---|---|---|
 | M0 | 프로젝트 세팅: Next.js 15 + TS + Tailwind, 재사용 파일 이식, `.env.example`, README 골격 | `npm run build` 성공 |
