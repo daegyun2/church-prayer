@@ -1,0 +1,38 @@
+import { NextRequest } from 'next/server';
+import { requireAdmin } from '@/lib/adminAuth';
+import { callRpc } from '@/lib/server/rpc';
+import { currentEventSlug } from '@/lib/server/eventSlug';
+import { handleServerError, jsonError, jsonOk, readJsonBody } from '@/lib/server/http';
+
+export const dynamic = 'force-dynamic';
+
+const RPC_BY_ACTION = { approve: 'approve_items', hide: 'hide_items', delete: 'delete_items' } as const;
+
+/** 승인 / 숨김 / 삭제(soft) — 여러 건 일괄 */
+export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
+  const body = await readJsonBody(request, 65_536);
+  const kind = body?.kind;
+  const action = body?.action;
+  const seqs = Array.isArray(body?.seqs) ? body.seqs : [];
+  if (
+    (kind !== 'prayer' && kind !== 'chat') ||
+    (action !== 'approve' && action !== 'hide' && action !== 'delete') ||
+    seqs.length === 0 ||
+    seqs.length > 1000 ||
+    !seqs.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)
+  ) {
+    return jsonError('bad_request', 400);
+  }
+  try {
+    const changed = await callRpc<number>(RPC_BY_ACTION[action], {
+      p_event_slug: currentEventSlug(),
+      p_kind: kind,
+      p_seqs: seqs,
+    });
+    return jsonOk({ changed });
+  } catch (err) {
+    return handleServerError(err);
+  }
+}

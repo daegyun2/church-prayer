@@ -40,3 +40,19 @@ details > summary {
 details > summary::-webkit-details-marker {
   display: none;
 }
+
+/* 관리자 QR 인쇄: QR 영역만 출력 */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+  .print-area {
+    position: absolute;
+    inset: 0;
+    justify-content: center;
+  }
+}

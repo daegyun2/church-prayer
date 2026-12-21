@@ -1081,6 +1081,13 @@ CREATE POLICY "anon read realtime_signals" ON public.realtime_signals FOR SELECT
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
 GRANT SELECT ON public.chat_feed TO anon;
+
+-- service_role(서버 전용) 테이블 권한: 최근 Supabase는 새 테이블에 자동 부여하지 않음 (마이그레이션 202612211600)
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO service_role;
 GRANT SELECT ON public.realtime_signals TO anon, authenticated;
 
 -- 함수 권한: 기본(PUBLIC) 실행 권한 회수 → service_role 전용. touch_participant만 anon 허용

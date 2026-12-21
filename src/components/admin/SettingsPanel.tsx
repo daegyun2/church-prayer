@@ -1,0 +1,285 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { QrSvg } from '@/components/display/QrSvg';
+import { Btn, OnOff, Panel } from '@/components/admin/ui';
+import { AdminApiError, adminFetch } from '@/lib/admin/api';
+import type { AdminEvent } from '@/types/admin';
+import type { EventSettings } from '@/types/db';
+
+const input = 'h-12 w-full rounded-ui border border-field-line bg-white px-3 text-[16px]';
+
+export function SettingsPanel({
+  event,
+  onPatch,
+  onMeta,
+  busy,
+}: {
+  event: AdminEvent;
+  onPatch: (patch: Partial<EventSettings>, confirmText?: string) => void;
+  onMeta: (meta: Partial<Pick<AdminEvent, 'title' | 'year' | 'slogan' | 'closing_message'>>) => Promise<void>;
+  busy: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <MetaForm event={event} onMeta={onMeta} busy={busy} />
+      <Panel title="송출 세부 설정">
+        <div className="grid gap-4 md:grid-cols-2">
+          <OnOff
+            label="'담당자만' 기도의 LED 표시"
+            value={event.settings.private_content_display === 'hide'}
+            onLabel="표시 안 함"
+            offLabel="이름만 알림"
+            disabled={busy}
+            onChange={(v) => onPatch({ private_content_display: v ? 'hide' : 'name_only' })}
+          />
+          <ChatMaxLen value={event.settings.chat_max_len} onSave={(v) => onPatch({ chat_max_len: v })} busy={busy} />
+        </div>
+        <p className="mt-2 text-[14px] text-ink-sub">
+          &apos;이름만 알림&apos;이면 내용 없이 &quot;OOO님의 기도제목이 올려졌습니다&quot;만 송출됩니다. 내용은 관리자만 봅니다.
+        </p>
+      </Panel>
+      <BannedWords />
+      <BlockedUsers />
+      <QrPanel />
+      <RetentionPanel event={event} onPatch={onPatch} busy={busy} />
+    </div>
+  );
+}
+
+function MetaForm({ event, onMeta, busy }: { event: AdminEvent; onMeta: (m: Partial<AdminEvent>) => Promise<void>; busy: boolean }) {
+  const [title, setTitle] = useState(event.title);
+  const [year, setYear] = useState(String(event.year));
+  const [slogan, setSlogan] = useState(event.slogan);
+  const [closing, setClosing] = useState(event.closing_message);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    setTitle(event.title);
+    setYear(String(event.year));
+    setSlogan(event.slogan);
+    setClosing(event.closing_message);
+  }, [event.title, event.year, event.slogan, event.closing_message]);
+
+  return (
+    <Panel title="행사 문구">
+      <form
+        className="grid gap-3 md:grid-cols-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await onMeta({ title, year: Number(year), slogan, closing_message: closing });
+          setSaved(true);
+          setTimeout(() => setSaved(false), 2000);
+        }}
+      >
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          행사명
+          <input className={input} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          연도
+          <input className={input} type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
+          표어 (큰 제목)
+          <input className={input} value={slogan} maxLength={80} onChange={(e) => setSlogan(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
+          마무리 메시지 (마무리 모드)
+          <textarea className="min-h-[96px] rounded-ui border border-field-line bg-white p-3 text-[16px]" value={closing} maxLength={300} onChange={(e) => setClosing(e.target.value)} />
+        </label>
+        <div className="flex items-center gap-3">
+          <Btn variant="primary" type="submit" disabled={busy}>
+            저장
+          </Btn>
+          {saved && <span className="text-[15px] text-accent">저장했습니다</span>}
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function ChatMaxLen({ value, onSave, busy }: { value: number; onSave: (v: number) => void; busy: boolean }) {
+  const [v, setV] = useState(String(value));
+  useEffect(() => setV(String(value)), [value]);
+  const n = Number(v);
+  const valid = Number.isInteger(n) && n >= 10 && n <= 300;
+  return (
+    <div>
+      <div className="mb-1 text-[15px] font-semibold text-ink-sub">채팅 최대 글자 수 (10~300)</div>
+      <div className="flex gap-2">
+        <input className={`${input} max-w-[120px]`} type="number" min={10} max={300} value={v} onChange={(e) => setV(e.target.value)} />
+        <Btn disabled={busy || !valid || n === value} onClick={() => onSave(n)}>
+          적용
+        </Btn>
+      </div>
+    </div>
+  );
+}
+
+function BannedWords() {
+  const [words, setWords] = useState<string[]>([]);
+  const [draft, setDraft] = useState('');
+  const load = () =>
+    adminFetch<{ words: string[] }>('/api/admin/banned-words')
+      .then((d) => setWords(d.words))
+      .catch(() => {});
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <Panel title="금칙어">
+      <p className="mb-3 text-[14px] text-ink-sub">
+        금칙어나 개인정보(휴대폰·주민번호·이메일·계좌번호)가 들어간 글은 자동 송출되지 않고 승인 대기로 갑니다.
+      </p>
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const w = draft.trim();
+          if (!w) return;
+          await adminFetch('/api/admin/banned-words', { body: { word: w } }).catch(() => {});
+          setDraft('');
+          void load();
+        }}
+      >
+        <input className={`${input} max-w-xs`} value={draft} maxLength={50} onChange={(e) => setDraft(e.target.value)} placeholder="추가할 단어" />
+        <Btn type="submit" variant="primary" disabled={!draft.trim()}>
+          추가
+        </Btn>
+      </form>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {words.map((w) => (
+          <li key={w} className="flex items-center gap-1 rounded-full bg-paper-2 py-1 pl-3 pr-1 text-[15px]">
+            {w}
+            <button
+              type="button"
+              aria-label={`${w} 삭제`}
+              className="h-9 w-9 rounded-full text-ink-sub hover:bg-track"
+              onClick={async () => {
+                await adminFetch('/api/admin/banned-words', { body: { word: w, remove: true } }).catch(() => {});
+                void load();
+              }}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+        {words.length === 0 && <li className="text-[15px] text-ink-sub">등록된 금칙어가 없습니다.</li>}
+      </ul>
+    </Panel>
+  );
+}
+
+function BlockedUsers() {
+  const [list, setList] = useState<{ id: string; name: string }[]>([]);
+  const load = () =>
+    adminFetch<{ blocked: { id: string; name: string }[] }>('/api/admin/block')
+      .then((d) => setList(d.blocked))
+      .catch(() => {});
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <Panel title="차단된 사용자" right={<Btn onClick={() => void load()}>새로고침</Btn>}>
+      {list.length === 0 ? (
+        <p className="text-[15px] text-ink-sub">차단된 사용자가 없습니다.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {list.map((p) => (
+            <li key={p.id} className="flex items-center justify-between gap-2 rounded-ui bg-paper-2 px-3 py-2">
+              <span className="text-[16px]">
+                {p.name} <span className="text-[13px] text-ink-sub">({p.id.slice(0, 8)})</span>
+              </span>
+              <Btn
+                onClick={async () => {
+                  await adminFetch('/api/admin/block', { body: { participantId: p.id, blocked: false } }).catch(() => {});
+                  void load();
+                }}
+              >
+                차단 해제
+              </Btn>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function QrPanel() {
+  const [url, setUrl] = useState('');
+  useEffect(() => setUrl(`${window.location.origin}/`), []);
+  return (
+    <Panel title="접속 QR" right={<Btn onClick={() => window.print()}>인쇄</Btn>}>
+      <div className="print-area flex flex-col items-center gap-3 md:flex-row md:items-center md:gap-8">
+        {url && <QrSvg text={url} size={240} fg="#222220" bg="#FFFFFF" />}
+        <div className="text-center md:text-left">
+          <div className="text-[18px] font-bold text-ink">휴대폰 카메라로 QR을 비춰 주세요</div>
+          <div className="mt-1 break-all text-[16px] text-ink-sub">{url}</div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function RetentionPanel({ event, onPatch, busy }: { event: AdminEvent; onPatch: (p: Partial<EventSettings>) => void; busy: boolean }) {
+  const current = event.settings.retention_until;
+  const [date, setDate] = useState(current ? current.slice(0, 10) : '');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+
+  return (
+    <Panel title="데이터 보관·삭제">
+      <div className="flex flex-col gap-4">
+        <div>
+          <div className="mb-1 text-[15px] font-semibold text-ink-sub">
+            보관 기한 {current ? `(현재: ${current.slice(0, 10)}까지)` : '(설정 안 됨)'}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input type="date" className={`${input} max-w-[200px]`} value={date} onChange={(e) => setDate(e.target.value)} />
+            <Btn disabled={busy || !date} onClick={() => onPatch({ retention_until: new Date(`${date}T23:59:59+09:00`).toISOString() })}>
+              기한 저장
+            </Btn>
+            {current && (
+              <Btn variant="ghost" disabled={busy} onClick={() => onPatch({ retention_until: null })}>
+                기한 해제
+              </Btn>
+            )}
+          </div>
+          <p className="mt-1 text-[14px] text-ink-sub">기한이 지나면 매일 자정(UTC) 점검 때 이 행사의 기도·채팅·참가자 데이터가 자동 삭제됩니다.</p>
+        </div>
+
+        <form
+          className="rounded-ui border border-danger p-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setMsg(null);
+            if (!window.confirm('이 행사의 기도제목·채팅·참가자 데이터를 모두 영구 삭제합니다.\n되돌릴 수 없습니다. 엑셀로 백업하셨나요?')) return;
+            try {
+              const r = await adminFetch<{ result: { prayers: number; chats: number; participants: number } }>('/api/admin/purge', {
+                body: { password, confirm },
+              });
+              setMsg(`삭제했습니다: 기도 ${r.result.prayers}건, 채팅 ${r.result.chats}건, 참가자 ${r.result.participants}명`);
+              setPassword('');
+              setConfirm('');
+            } catch (err) {
+              setMsg(err instanceof AdminApiError && err.code === 'wrong_password' ? '비밀번호가 맞지 않습니다.' : '삭제하지 못했습니다.');
+            }
+          }}
+        >
+          <div className="text-[17px] font-bold text-danger">행사 데이터 영구 삭제</div>
+          <p className="mt-1 text-[14px] text-ink-sub">삭제 전에 반드시 엑셀을 내려받아 두세요. 행사 설정과 금칙어는 남습니다.</p>
+          <div className="mt-3 grid gap-2 md:grid-cols-3">
+            <input type="password" autoComplete="current-password" className={input} placeholder="관리자 비밀번호" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input className={input} placeholder="'영구 삭제' 라고 입력" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            <Btn variant="danger" type="submit" disabled={!password || confirm !== '영구 삭제'}>
+              영구 삭제
+            </Btn>
+          </div>
+          {msg && <p className="mt-2 text-[15px] font-semibold text-ink">{msg}</p>}
+        </form>
+      </div>
+    </Panel>
+  );
+}

@@ -1,0 +1,44 @@
+import type { EventSettings } from '@/types/db';
+
+export interface AdminItem {
+  seq: number;
+  participant_id: string;
+  author_name: string;
+  content: string;
+  name_public: boolean;
+  content_public?: boolean; // 기도만
+  status: string;
+  approved_seq: number | null;
+  display_status: string;
+  displayed_at: string | null;
+  flagged: boolean;
+  flag_reasons: string[];
+  created_at: string;
+}
+
+export interface AdminStats {
+  online_now: number;
+  participants_total: number;
+  prayers_total: number;
+  prayer_authors: number;
+  prayers_displayed: number;
+  prayers_waiting: number;
+  prayers_pending: number;
+  prayers_skipped: number;
+  prayers_hidden: number;
+  chats_total: number;
+  chat_authors: number;
+  chats_displayed: number;
+  chats_waiting: number;
+  chats_pending: number;
+  chats_hidden: number;
+}
+
+export interface AdminEvent {
+  slug: string;
+  title: string;
+  year: number;
+  slogan: string;
+  closing_message: string;
+  settings: EventSettings;
+}

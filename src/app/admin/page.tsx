@@ -1,3 +1,8 @@
+import type { Metadata } from 'next';
+import { AdminApp } from '@/components/admin/AdminApp';
+
+export const metadata: Metadata = { title: '관리자', robots: { index: false, follow: false } };
+
 export default function AdminPage() {
-  return <main className="p-6 text-lg">관리자 화면 (M4에서 구현)</main>;
+  return <AdminApp />;
 }

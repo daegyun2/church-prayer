@@ -60,10 +60,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // 보관 기간(retention_until)이 지난 행사 데이터 자동 삭제 (하루 1회)
+    const { data: purged, error: purgeError } = await supabaseAdmin.rpc('purge_expired_events');
+    if (purgeError) console.error('purge_expired_events:', purgeError.message);
+
     return NextResponse.json({
       ok: true,
       mode: 'supabase',
       status: 'alive',
+      purgedEvents: purgeError ? null : purged,
       event: data?.slug ?? null,
       checkedAt,
     });
