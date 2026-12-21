@@ -3,7 +3,8 @@
 // 아래에서 위로 흐르는 송출 영역 (CLAUDE.md 5-2)
 // - requestAnimationFrame + transform: translateY만 사용 (top/scrollTop 금지)
 // - 위로 완전히 사라진 항목은 DOM에서 빼고, 남은 항목의 화면 위치는 그대로 유지(앵커 보정)
-// - 항목이 화면에 끝까지 다 보이면 onShown → 부모가 송출 커서로 보고
+// - 항목이 화면에 끝까지 다 보이면 onShown → 부모가 송출 커서로 보고 (송출 완료 기준)
+// - 항목이 화면 위로 완전히 지나가면 onExit → 부모가 '이어서 송출할 위치'로 보고 (새로고침 복구 기준)
 // - 기도/채팅은 이 컴포넌트를 각각 따로 쓰므로 렌더 루프가 완전히 분리된다
 
 import { MutableRefObject, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ export function ScrollTicker({
   catchUp = false,
   renderItem,
   onShown,
+  onExit,
   emptyText,
   seqsRef,
 }: {
@@ -34,6 +36,7 @@ export function ScrollTicker({
   catchUp?: boolean; // 채팅: 대기열이 쌓이면 최대 4배까지 빨라져 실시간에 가깝게 유지
   renderItem: (entry: FeedEntry) => ReactNode;
   onShown: (entry: FeedEntry) => void;
+  onExit?: (entry: FeedEntry) => void;
   emptyText?: string;
   seqsRef?: MutableRefObject<number[]>; // 화면에 붙어 있는 항목 seq (숨김 확인용)
 }) {
@@ -49,8 +52,8 @@ export function ScrollTicker({
   const anchorRef = useRef<{ uid: number; screenTop: number } | null>(null);
 
   // 최신 props를 rAF 루프에서 읽기 위한 ref
-  const propsRef = useRef({ speed, playing, gap, catchUp, onShown });
-  propsRef.current = { speed, playing, gap, catchUp, onShown };
+  const propsRef = useRef({ speed, playing, gap, catchUp, onShown, onExit });
+  propsRef.current = { speed, playing, gap, catchUp, onShown, onExit };
 
   const applyTransform = () => {
     if (trackRef.current && yRef.current !== null) {
@@ -153,6 +156,7 @@ export function ScrollTicker({
           const second = items[1];
           const el2 = second ? elsRef.current.get(second.uid) : null;
           if (second && el2) anchorRef.current = { uid: second.uid, screenTop: y + el2.offsetTop };
+          p.onExit?.(first.entry);
           setRendered((r) => r.slice(1));
         }
       }

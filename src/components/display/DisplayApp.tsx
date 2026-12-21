@@ -77,7 +77,10 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   // 기도/채팅 각각 독립 대기열 (첫 커서는 서버 저장값 → 새로고침해도 이어서 송출)
   const prayerOnScreen = useRef<() => number[]>(() => []);
   const chatOnScreen = useRef<() => number[]>(() => []);
-  const prayerFeeder = useMemo(() => new QueueFeeder('prayer', initial.prayer_cursor, () => prayerOnScreen.current()), [initial.prayer_cursor]);
+  const prayerFeeder = useMemo(
+    () => new QueueFeeder('prayer', initial.prayer_cursor, () => prayerOnScreen.current(), initial.prayer_resume ?? null),
+    [initial.prayer_cursor, initial.prayer_resume]
+  );
   const chatFeeder = useMemo(() => new QueueFeeder('chat', initial.chat_cursor, () => chatOnScreen.current()), [initial.chat_cursor]);
 
   useEffect(() => {
@@ -86,8 +89,8 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
 
   // 첫 로드 + 안전망 재조회
   useEffect(() => {
-    void prayerFeeder.loadFresh();
-    void chatFeeder.loadFresh();
+    void prayerFeeder.init();
+    void chatFeeder.init();
     const t = setInterval(() => {
       void prayerFeeder.loadFresh();
       void chatFeeder.loadFresh();
@@ -128,26 +131,38 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   );
   const { realtimeOk } = useSignals('display-signals', onSignal);
 
-  // 송출 커서 보고 (2초마다 최댓값만)
+  // 송출 커서 보고 (2초마다)
+  // - cursor: 끝까지 보인 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
+  // - resume(기도만): 화면 위로 지나간 마지막 항목 → 새로고침하면 그다음부터 다시 보여 줌 (반복 중엔 뒤로 갈 수 있음)
   const shownMax = useRef({ prayer: initial.prayer_cursor, chat: initial.chat_cursor });
   const sentMax = useRef({ prayer: initial.prayer_cursor, chat: initial.chat_cursor });
+  const prayerResume = useRef<number | null>(initial.prayer_resume ?? null);
+  const sentResume = useRef<number | null>(initial.prayer_resume ?? null);
   useEffect(() => {
     const t = setInterval(() => {
       (['prayer', 'chat'] as const).forEach((kind) => {
         const cursor = shownMax.current[kind];
-        if (cursor <= sentMax.current[kind]) return;
+        const resume = kind === 'prayer' ? prayerResume.current : null;
+        const cursorChanged = cursor > sentMax.current[kind];
+        const resumeChanged = kind === 'prayer' && resume !== null && resume !== sentResume.current;
+        if (!cursorChanged && !resumeChanged) return;
         fetch('/api/display/cursor', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ kind, cursor }),
+          body: JSON.stringify(resumeChanged ? { kind, cursor, resume } : { kind, cursor }),
         })
           .then((res) => {
-            if (res.ok) sentMax.current[kind] = Math.max(sentMax.current[kind], cursor);
+            if (!res.ok) return;
+            sentMax.current[kind] = Math.max(sentMax.current[kind], cursor);
+            if (resumeChanged) sentResume.current = resume;
           })
           .catch(() => {});
       });
     }, CURSOR_FLUSH_MS);
     return () => clearInterval(t);
+  }, []);
+  const onPrayerExit = useCallback((e: FeedEntry) => {
+    prayerResume.current = e.seq;
   }, []);
   const onPrayerShown = useCallback((e: FeedEntry) => {
     shownMax.current.prayer = Math.max(shownMax.current.prayer, e.seq);
@@ -208,6 +223,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
               gap={72}
               renderItem={renderPrayer}
               onShown={onPrayerShown}
+              onExit={onPrayerExit}
               seqsRef={prayerSeqs}
               emptyText="기도제목을 기다리고 있습니다"
             />

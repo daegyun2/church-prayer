@@ -3,6 +3,8 @@
 // 송출 대기열 공급기 (기도/채팅 각각 독립 인스턴스 — 채팅 폭주가 기도 송출에 영향 없음)
 // - fresh: 아직 송출 안 된 새 항목 (approved_seq 오름차순)
 // - repeat: 반복 재생용 (fresh가 비었을 때만 사용, 새 항목이 생기면 fresh가 우선)
+// - replay: 새로고침 직후, 새로고침 전에 화면에 떠 있던 항목 (resume, cursor] — 가장 먼저 다시 보여 준다
+//   (cursor는 '끝까지 보인 순간' 올라가므로 화면에 4~5건이 떠 있는 동안 이미 송출 완료로 처리된다)
 
 import type { QueueItem } from '@/types/display';
 
@@ -21,10 +23,11 @@ const LOW_WATER = 10;
 
 export class QueueFeeder {
   private fresh: QueueItem[] = [];
+  private replay: QueueItem[] = [];
+  private ready = false; // 첫 로드(replay + fresh)가 끝나기 전에는 아무것도 내보내지 않음 (반복이 먼저 끼어들지 않게)
   private repeatList: QueueItem[] = [];
   private freshAfter: number;
   private repeatAfter = 0;
-  private loadingFresh = false;
   private loadingRepeat = false;
   private repeatRetryAt = 0; // 반복할 항목이 없을 때 매 프레임 재조회하지 않도록
   private hasMore = false;
@@ -34,10 +37,39 @@ export class QueueFeeder {
 
   constructor(
     readonly kind: 'prayer' | 'chat',
-    initialCursor: number,
-    private readonly getOnScreenSeqs: () => number[]
+    private readonly initialCursor: number,
+    private readonly getOnScreenSeqs: () => number[],
+    private readonly resumeAfter: number | null = null
   ) {
     this.freshAfter = initialCursor;
+  }
+
+  /** 첫 로드: 새로고침 전 화면 항목(replay) + 새 항목(fresh). 끝나야 next()가 항목을 내보낸다 */
+  private initPromise: Promise<void> | null = null;
+  init(): Promise<void> {
+    // 여러 번 불려도 한 번만 (개발 모드 StrictMode는 effect를 두 번 실행한다 → replay가 두 번 채워지던 문제)
+    if (!this.initPromise) {
+      this.initPromise = Promise.all([this.loadReplay(), this.loadFresh()])
+        .then(() => undefined)
+        .finally(() => {
+          this.ready = true;
+        });
+    }
+    return this.initPromise;
+  }
+
+  private async loadReplay(): Promise<void> {
+    const after = this.resumeAfter;
+    if (after === null || after >= this.initialCursor) return;
+    try {
+      const qs = new URLSearchParams({ kind: this.kind, after: String(after), limit: '100' });
+      const res = await fetch(`/api/display/queue?${qs}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as QueueResponse;
+      this.replay = data.items.filter((i) => i.seq <= this.initialCursor);
+    } catch {
+      // 못 받으면 replay 없이 진행 (새 항목·반복은 정상 동작)
+    }
   }
 
   /** 대기 중인 새 항목 수 (채팅 따라잡기 속도 계산용) */
@@ -46,6 +78,10 @@ export class QueueFeeder {
   }
 
   next(): FeedEntry | null {
+    if (!this.ready) return null;
+    // 새로고침 전 화면에 있던 항목: 이미 송출 완료라 커서 보고는 하지 않는다(repeat: true)
+    const replayed = this.replay.shift();
+    if (replayed) return { ...replayed, repeat: true };
     if (this.fresh.length <= LOW_WATER && this.hasMore) void this.loadFresh();
     const item = this.fresh.shift();
     if (item) return { ...item, repeat: false };
@@ -57,12 +93,22 @@ export class QueueFeeder {
   }
 
   /** 신호 수신 시 호출: 새 항목 받기 + 화면/대기 항목 유효성 확인 */
-  async loadFresh(): Promise<void> {
-    if (this.loadingFresh) return;
-    this.loadingFresh = true;
+  loadFresh(): Promise<void> {
+    // 이미 받는 중이면 같은 요청을 기다린다 (init이 첫 로드 완료를 확실히 기다리도록)
+    if (!this.freshPromise) {
+      this.freshPromise = this.doLoadFresh().finally(() => {
+        this.freshPromise = null;
+      });
+    }
+    return this.freshPromise;
+  }
+
+  private freshPromise: Promise<void> | null = null;
+
+  private async doLoadFresh(): Promise<void> {
     try {
       const onScreen = this.getOnScreenSeqs();
-      const check = Array.from(new Set([...onScreen, ...this.fresh.map((i) => i.seq)])).slice(0, 300);
+      const check = Array.from(new Set([...onScreen, ...this.replay.map((i) => i.seq), ...this.fresh.map((i) => i.seq)])).slice(0, 300);
       const qs = new URLSearchParams({ kind: this.kind, after: String(this.freshAfter), limit: '50' });
       if (check.length) qs.set('check', check.join(','));
       const res = await fetch(`/api/display/queue?${qs}`, { cache: 'no-store' });
@@ -71,6 +117,7 @@ export class QueueFeeder {
       const valid = new Set(data.valid);
       // 대기 중이던 항목 중 숨김/삭제된 것 제거
       this.fresh = this.fresh.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
+      this.replay = this.replay.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
       this.repeatList = this.repeatList.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
       for (const item of data.items) {
         if (item.seq > this.freshAfter) {
@@ -82,8 +129,6 @@ export class QueueFeeder {
       if (check.length && this.onInvalid) this.onInvalid(valid, check);
     } catch {
       // 다음 신호/백업 폴링 때 재시도
-    } finally {
-      this.loadingFresh = false;
     }
   }
 

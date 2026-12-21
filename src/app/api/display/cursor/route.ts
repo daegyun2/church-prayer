@@ -6,14 +6,20 @@ import { requireDisplay } from '@/lib/server/displayAuth';
 
 export const dynamic = 'force-dynamic';
 
-/** 송출 위치 보고: 화면에 완전히 표시된 마지막 approved_seq (뒤로 가지 않음) */
+/**
+ * 송출 위치 보고
+ *   cursor: 화면에 끝까지 보인 마지막 approved_seq (송출 완료 처리, 뒤로 가지 않음)
+ *   resume: (기도만, 선택) 화면 위로 지나간 마지막 approved_seq — 새로고침 시 이어서 송출할 위치
+ */
 export async function POST(request: NextRequest) {
   const denied = requireDisplay(request);
   if (denied) return denied;
   const body = await readJsonBody(request, 1024);
   const kind = body?.kind;
   const cursor = body?.cursor;
-  if ((kind !== 'prayer' && kind !== 'chat') || typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor < 0) {
+  const resume = body?.resume;
+  const isSeq = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  if ((kind !== 'prayer' && kind !== 'chat') || !isSeq(cursor) || (resume !== undefined && (kind !== 'prayer' || !isSeq(resume)))) {
     return jsonError('bad_request', 400);
   }
   try {
@@ -23,7 +29,11 @@ export async function POST(request: NextRequest) {
       p_cursor: cursor,
       p_force: false,
     });
-    return jsonOk({ cursor: saved });
+    const savedResume =
+      resume !== undefined
+        ? await callRpc<number | null>('set_display_resume', { p_event_slug: currentEventSlug(), p_seq: resume })
+        : undefined;
+    return jsonOk({ cursor: saved, resume: savedResume });
   } catch (err) {
     return handleServerError(err);
   }

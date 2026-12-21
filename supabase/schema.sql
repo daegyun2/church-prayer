@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS public.display_state (
   chat_cursor BIGINT NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- 이어서 송출할 위치: 화면 위로 완전히 지나간 마지막 기도의 approved_seq (반복 재생 중이면 뒤로 갈 수 있음)
+-- prayer_cursor(끝까지 보인 최댓값 = 송출 완료 기준)와 달리, 새로고침 때 화면에 떠 있던 항목을 다시 보여 주는 데 쓴다
+ALTER TABLE public.display_state ADD COLUMN IF NOT EXISTS prayer_resume BIGINT;
 
 CREATE TABLE IF NOT EXISTS public.banned_words (
   word TEXT PRIMARY KEY CHECK (char_length(word) BETWEEN 1 AND 50)
@@ -721,6 +724,28 @@ END;
 $$;
 
 -- LED 송출 위치 보고: 커서까지의 항목을 displayed로 표시. p_force면 커서를 되돌릴 수 있음(처음부터 다시)
+-- 이어서 송출할 위치 보고 (기도만). 반복 재생 중에는 값이 작아질 수 있으므로 그대로 덮어쓴다
+CREATE OR REPLACE FUNCTION public.set_display_resume(p_event_slug TEXT, p_seq BIGINT)
+RETURNS BIGINT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_result BIGINT;
+BEGIN
+  SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
+  IF v_event_id IS NULL THEN RETURN NULL; END IF;
+  INSERT INTO public.display_state (event_id) VALUES (v_event_id) ON CONFLICT (event_id) DO NOTHING;
+  UPDATE public.display_state
+  SET prayer_resume = GREATEST(COALESCE(p_seq, 0), 0), updated_at = NOW()
+  WHERE event_id = v_event_id
+  RETURNING prayer_resume INTO v_result;
+  RETURN v_result;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.set_display_cursor(
   p_event_slug TEXT,
   p_kind TEXT,
@@ -1051,6 +1076,7 @@ BEGIN
       'chat_open', v_settings->'chat_open'
     ),
     'prayer_cursor', COALESCE(v_state.prayer_cursor, 0),
+    'prayer_resume', v_state.prayer_resume,
     'chat_cursor', COALESCE(v_state.chat_cursor, 0),
     'counts', jsonb_build_object(
       'participants', v_stats->'participants_total',
