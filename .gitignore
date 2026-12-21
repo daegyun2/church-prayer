@@ -1,0 +1,23 @@
+﻿# 환경 변수 (비밀값) — 절대 커밋 금지
+.env
+.env*.local
+
+# 의존성
+node_modules/
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Vercel
+.vercel
+
+# 부하 테스트 결과
+loadtest/results/
+
+# OS / 에디터
+.DS_Store
+Thumbs.db
+*.log

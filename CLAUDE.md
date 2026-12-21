@@ -1,0 +1,285 @@
+# CLAUDE.md — 복음의 빛, 기도의 빛 (송구영신예배 실시간 기도·소통 프로그램)
+
+이 파일은 Claude Code가 세션마다 가장 먼저 읽는 프로젝트 기준 문서입니다.
+**여기 적힌 결정사항은 이미 확정된 것이므로 임의로 바꾸지 말고, 바꿔야 할 이유가 생기면 먼저 물어볼 것.**
+원본 요구사항(목사님 요청서)은 `docs/REQUIREMENTS.md`에 있다. 이 문서와 충돌하면 **이 문서가 우선**한다.
+
+---
+
+## 0. 프로젝트 한 줄 요약
+
+송구영신예배(2026-12-31)에서 성도 600~700명(설계 목표 1,000명)이 QR로 접속해 스마트폰으로 기도제목·응원 채팅을 보내면,
+본당 LED(16:9)에 실시간으로 송출되고, 관리자가 승인·숨김·송출 제어·엑셀 다운로드를 하는 웹 프로그램.
+
+- **마감: 2026-12-31 예배 당일 실사용.** 부하 테스트 12/27~28, 현장 리허설 12/29~30.
+- **범위: 요구사항 전체 기능 구현. 단, 10장 "향후 확장"(행사 생성 UI, 행사 복제, 이전 행사 조회)은 만들지 않는다.**
+  대신 `events` 테이블과 `event_id` 컬럼은 둬서 내년에 행 하나 추가로 재사용 가능하게 한다.
+
+---
+
+## 1. 확정된 결정사항 (바꾸지 말 것)
+
+| 항목 | 결정 |
+|---|---|
+| 스택 | Next.js 15 App Router + React 19 + TypeScript + Tailwind 3 + Supabase(Postgres) + Vercel |
+| 요금제 | Supabase **Free**, Vercel **Hobby**로 시작. 부하 테스트 실패 시에만 Supabase Pro($25)로 올림. **코드는 플랜과 무관하게 동일해야 함** |
+| 성도 폰의 채팅 수신 | **Supabase REST 직접 폴링 (4초, 화면 숨김 시 중단)**. 폰은 Supabase Realtime에 **절대 연결하지 않는다** |
+| LED / 관리자 수신 | Supabase Realtime(`realtime_signals` 신호) + 5초 백업 폴링. 연결 수 5개 이하 |
+| 기도제목 송출 방식 기본값 | **관리자 승인 후 송출** (관리자 화면에서 자동 송출로 전환 가능) |
+| 채팅 송출 방식 기본값 | **자동 송출** + 금칙어 필터 (관리자 화면에서 승인 모드로 전환 가능) |
+| 승인 모드 송출 순서 | **승인한 순서** (`approved_seq`) |
+| 자동 모드 송출 순서 | 서버 접수 순서 (자동 모드에서는 INSERT 시점에 `approved_seq` 부여) |
+| 기도제목 글자 수 | **최대 500자** (줄바꿈 포함). 채팅 최대 100자(설정으로 변경 가능) |
+| LED 화면 | **16:9, 1920×1080 무대 기준** → 실제 해상도에 `transform: scale()`로 맞춤 |
+| 사용자 식별 | 회원가입 없음. 기기 UUID(localStorage) + 이름(최초 1회 입력) |
+| 관리자 기기 | PC + **태블릿/폰** → 관리자 화면은 반응형, 버튼 크게 |
+| 성도 네트워크 | 대부분 **개인 셀룰러(LTE/5G)**. 페이지 번들을 가볍게 유지 |
+
+### 1-1. 아직 미정 → 설정값으로 만들어 둘 것
+
+| 항목 | 처리 |
+|---|---|
+| "기도내용 비공개" 글의 LED 표시 방식 | 목사님 답변 대기. `settings.private_content_display = 'hide' \| 'name_only'` 설정으로 구현하고 **기본값 `'hide'`** (LED 미송출, 관리자만 열람). `'name_only'`는 "OOO님의 기도제목이 올려졌습니다 🙏" 같은 문구만 송출 |
+| 로고·행사명·표어 | 아직 미수령. 관리자 설정 화면에서 텍스트 변경 가능, 로고는 `public/brand/logo.png` 교체 방식(없으면 텍스트만 표시) |
+
+---
+
+## 2. 인프라 제약 — 이걸 어기면 행사 당일 장애가 난다
+
+1. **Supabase Free Realtime 동시 연결 200개.** 폰 700대가 Realtime에 붙으면 즉시 초과 → 폰은 Realtime 금지(폴링만).
+2. **Supabase Realtime 메시지는 수신자 수만큼 집계된다** (브로드캐스트 1건 × 구독자 N = N+1건). 폰을 Realtime에 붙이는 설계 자체를 하지 말 것.
+3. **Vercel Hobby: 함수 호출·Edge Requests 각각 월 100만 회. 초과 시 팀 전체 일시정지(같은 계정의 church-cafe도 멈춤).**
+   → 폰의 **반복 요청(채팅 폴링, heartbeat)은 Vercel을 거치지 말고 Supabase로 직접** 보낸다.
+   → Vercel API는 "가끔 일어나는 쓰기"(기도제목/채팅 전송, 동의, 관리자 작업)에만 사용.
+4. **IP 기반 속도 제한 금지.** 셀룰러 통신사 NAT(CGNAT) 때문에 수백 명이 같은 공인 IP를 공유할 수 있다.
+   church-cafe의 `checkGuestOrderRateLimit`(IP당 분당 6건)을 그대로 쓰면 정상 성도가 대량 차단된다.
+   → 속도 제한은 **DB에서 participant(기기 UUID) 기준**으로 한다. IP는 기록용 해시만 남긴다.
+5. Vercel 서버리스 인스턴스 간 메모리는 공유되지 않는다 → 인메모리 상태(속도 제한, 캐시)에 정합성을 의존하지 말 것.
+6. Supabase Free는 1주일 미사용 시 일시정지 → church-cafe의 keep-alive 크론 패턴을 그대로 적용.
+
+---
+
+## 3. 화면과 라우트
+
+| 라우트 | 대상 | 인증 |
+|---|---|---|
+| `/` | 성도용 모바일 화면 (QR 진입) | 없음 (기기 UUID) |
+| `/display` | 본당 LED 송출 화면 | `DISPLAY_KEY` (`/display?key=...` 최초 접속 시 HttpOnly 쿠키로 저장) |
+| `/admin` | 관리자 화면 (PC/태블릿/폰) | 관리자 비밀번호 + HttpOnly 세션 쿠키 |
+
+### 데이터 흐름
+
+```
+[성도 폰]
+  ├─ 전송(기도/채팅/동의) ──► Vercel API (/api/public/*) ──► Supabase RPC (service_role)
+  ├─ 채팅 피드 폴링(4초) ───► Supabase REST 직접: chat_feed (anon SELECT만 허용)
+  └─ heartbeat(30초) ───────► Supabase RPC 직접: touch_participant (anon EXECUTE, SECURITY DEFINER)
+
+[LED /display]  ◄── Realtime: realtime_signals ── DB 트리거
+  └─ 신호 수신 시 /api/display/queue 조회, 송출 위치를 /api/display/cursor로 보고
+
+[관리자 /admin] ◄── Realtime: realtime_signals
+  └─ /api/admin/* (조회·승인·숨김·삭제·차단·설정·엑셀)
+```
+
+---
+
+## 4. DB 스키마 (supabase/schema.sql 한 파일, 재실행 가능하게 `IF NOT EXISTS` / `CREATE OR REPLACE`)
+
+### 테이블
+
+- **events**: `id uuid pk`, `slug text unique`, `title`, `year int`, `slogan`, `closing_message`, `settings jsonb`, `created_at`
+  - `settings` 기본값:
+    ```json
+    {
+      "prayer_open": false, "chat_open": false,
+      "prayer_moderation": "approval", "chat_moderation": "auto",
+      "private_content_display": "hide",
+      "display_mode": "guide",
+      "prayer_playing": true, "chat_playing": true, "chat_visible": true,
+      "prayer_font_px": 44, "chat_font_px": 30,
+      "prayer_speed": 40, "chat_speed": 60,
+      "prayer_repeat": true,
+      "prayer_max_len": 500, "chat_max_len": 100,
+      "retention_until": null
+    }
+    ```
+  - `display_mode`: `guide`(접속 안내) | `live`(기도 70% + 채팅 30%) | `prayer_full`(합심기도) | `closing`(마무리)
+  - 행사 1개만 시드: slug는 env `NEXT_PUBLIC_EVENT_SLUG` (예: `newyear-2026`)
+- **participants**: `id uuid pk`(클라이언트 기기 UUID), `event_id`, `name`, `consented_at`, `first_seen_at`, `last_seen_at`, `is_blocked bool`, `ip_hash`, `last_prayer_at`, `last_chat_at`
+- **prayers**: `seq bigserial pk`, `event_id`, `participant_id`, `author_name`(전송 시점 이름 스냅샷), `content`, `name_public bool`, `content_public bool`,
+  `status`(`pending`|`approved`|`hidden`|`deleted`), `approved_seq bigint null`, `approved_at`, `display_status`(`waiting`|`displayed`|`skipped`), `displayed_at`,
+  `flagged bool`, `flag_reasons text[]`, `client_request_id uuid UNIQUE`, `created_at`
+- **chats**: `seq bigserial pk`, `event_id`, `participant_id`, `author_name`, `name_public bool`, `content`,
+  `status`(`pending`|`visible`|`hidden`|`deleted`), `approved_seq`, `display_status`, `displayed_at`, `flagged`, `flag_reasons`, `client_request_id uuid UNIQUE`, `created_at`
+- **chat_feed** (성도 폰 공개 피드 전용): `feed_seq bigint pk`(=chats.approved_seq), `chat_seq bigint unique`(=chats.seq), `event_id`, `display_name`, `content`, `created_at`
+  - chats가 `visible`이 되면 트리거로 INSERT, `hidden`/`deleted`가 되면 DELETE
+  - 인덱스 `(event_id, feed_seq)`
+  - **폴링 키는 `feed_seq`(=approved_seq)**. chats.seq로 폴링하면 늦게 승인된(flagged→승인) 채팅이 폰에 누락된다 (2026-12-21 결정)
+  - `skipped`(prayers.display_status): `private_content_display='hide'`인 비공개 기도 → LED 미송출, 대기 건수에서 제외, 엑셀에는 "비공개(미송출)"
+- **display_state**: `event_id pk`, `prayer_cursor bigint`(마지막 송출한 approved_seq), `chat_cursor bigint`, `updated_at`
+- **banned_words**: `word text pk`
+- **admin_login_attempts**: church-cafe와 동일 구조
+- **realtime_signals**: church-cafe와 동일 패턴 (`prayers`, `chats`, `settings` 3행). prayers/chats/events 변경 시 STATEMENT 트리거로 version 증가
+
+`approved_seq`는 전역 시퀀스 `approval_seq`에서 승인 시점(자동 모드는 INSERT 시점)에 `nextval`로 부여한다.
+`display_name`은 `name_public ? author_name : '익명'`.
+
+### RPC (모두 `SECURITY DEFINER`, `search_path = public`)
+
+- `submit_prayer(p_event_slug, p_participant_id, p_name, p_content, p_name_public, p_content_public, p_client_request_id)`
+  - 검증: 접수 오픈 여부, 차단 여부, 동의 여부, 길이 1~500, participant 기준 속도 제한(예: 10초 1건)
+  - `client_request_id` 중복이면 **기존 행을 그대로 반환**(에러 아님) → 재전송 중복 방지
+  - 금칙어/개인정보 패턴 → `flagged=true`, `flag_reasons` 기록
+  - moderation이 `auto`이고 flagged가 아니면 바로 `approved` + `approved_seq` 부여, 아니면 `pending`
+- `submit_chat(...)`: 위와 같은 패턴. 길이 1~`chat_max_len`, 속도 제한(예: 2초 1건 + 분당 20건), auto이면 `visible`, flagged이면 `pending`
+- `touch_participant(p_event_slug, p_participant_id)`: `last_seen_at` 갱신. **마지막 갱신이 20초 이내면 UPDATE 생략**(쓰기 부하 감소). anon EXECUTE 허용
+- `approve_items`, `hide_items`, `delete_items`(soft delete), `block_participant`, `set_display_cursor`, `update_event_settings` — service_role 전용
+- `get_stats(p_event_slug)`: 현재 접속(최근 60초 last_seen), 누적 참여, 기도 접수/작성 인원, 채팅 접수/참여 인원, 송출 완료/대기 건수
+
+### RLS
+
+- 모든 테이블 RLS ON, `anon`은 기본 전면 차단
+- **예외: `chat_feed` SELECT, `realtime_signals` SELECT만 anon 허용**
+- `touch_participant`만 anon EXECUTE 허용. 나머지 RPC는 `REVOKE ... FROM anon, authenticated`
+- Realtime publication에는 `realtime_signals`만 추가
+
+---
+
+## 5. 화면별 요구사항
+
+### 5-1. 성도용 `/` (모바일 세로, 어르신 기준 UX)
+
+- 최초 접속: **개인정보 수집·이용·공개 동의** → 이름 입력(1회) → 이후 localStorage로 유지. 이름은 기도제목·채팅에 공통 사용, 화면 상단에서 수정 가능
+- 레이아웃: 상단(행사명·표어·이름) / 중앙(기도제목 입력, 이름 공개 토글, 내용 공개 토글, 전송) / 하단(채팅 피드 + 입력 + 전송)
+- 기도제목: 500자 카운터, 줄바꿈 지원, 여러 번 전송 가능, 전송 완료 안내를 크게, 전송 후 입력란 접기/펼치기
+- **중복 클릭 방지**: 전송 중 버튼 비활성화 + 전송 1회당 `client_request_id`(crypto.randomUUID) 1개
+- **미전송함(outbox)**: 실패한 전송은 localStorage outbox에 저장 → `online` 이벤트와 10초 주기로 재전송. 같은 `client_request_id` 재사용
+- **채팅 피드가 갱신되어도 작성 중인 기도내용이 지워지면 안 된다.** 기도 입력 컴포넌트와 채팅 피드 컴포넌트의 상태를 분리하고, 기도 초안은 localStorage에도 자동 저장
+- 채팅 피드: `chat_feed`를 `feed_seq > lastSeq`로 4초마다 폴링(±500ms 지터), `document.hidden`이면 중단, 복귀 시 즉시 1회. 최근 200개만 화면에 유지
+- **60초마다 최근 200개 전체 재조회**로 숨김/삭제된 채팅을 폰 화면에서도 제거
+- 접수 마감 상태면 입력란 대신 안내 문구
+- 글자 크기 크게(본문 18px 이상), 터치 영역 48px 이상, 색 대비 높게
+
+### 5-2. LED `/display` (16:9, 어두운 예배당)
+
+- 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
+- 상단: 로고·행사명·표어 / 중앙 70%: 기도제목 / 오른쪽 30%: 채팅 / 하단: 기도제목·채팅 접수 건수
+- 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`(참여 인원·접수 건수·마무리 메시지)
+- **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
+- 스크롤: 아래에서 위로. `requestAnimationFrame` + `transform: translateY`만 사용(`top`/`scrollTop` 금지). 속도·글자 크기는 settings 반영
+- 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
+- 송출 위치 보고: 항목이 화면에 완전히 표시되면 `/api/display/cursor`로 보고 → 새로고침/재시작 시 커서 다음부터 이어서 송출
+- 반복 재생: 대기열이 비고 `prayer_repeat`이면 송출 완료 항목을 처음부터 다시. **새로 승인된 항목이 생기면 반복보다 우선**
+- 일시정지/재개는 settings로 제어. **"송출 종료" = 재생 정지 + 커서 유지**(마무리 모드 전환은 별도 버튼). 비공개 기도 처리는 `private_content_display`를 따른다
+- 디자인: 짙은 남색/검정 배경, 따뜻한 흰색 글자, 과한 애니메이션 금지. 기도제목 기본 44px, 채팅 30px (뒤에서도 읽히게)
+
+### 5-3. 관리자 `/admin` (반응형)
+
+- 로그인: **비밀번호(`ADMIN_PASSWORD`, 8자 이상)**. 4자리 PIN 사용 금지(비공개 기도 데이터 보호). church-cafe의 세션 쿠키 + 5회 실패 시 5분 차단 로직 재사용
+- 현황: 현재 접속, 누적 참여, 기도 접수, 채팅 접수, 송출 완료/대기 (`get_stats`, 5초 갱신)
+- **승인 대기열**: 큰 승인/숨김 버튼, 여러 개 선택해서 일괄 승인, flagged 항목은 사유 강조
+- 목록: 기도제목/채팅 탭, 이름·내용 키워드 검색, 날짜·시간 범위, 공개 여부, 상태(대기/승인/송출완료/숨김), 정렬(접수순/가나다순)
+- 송출 제어: 기도/채팅 접수 시작·마감, 송출 재생·일시정지, 글자 크기, 속도, 반복, 채팅창 표시/숨김, **LED 모드 4개 전환 버튼**
+- 메시지 관리: 숨김, 삭제(soft), 사용자 차단, 금칙어 추가/삭제, 송출 방식(자동/승인) 전환
+- 설정: 행사명, 연도, 표어, 마무리 메시지, 비공개 기도 표시 방식, 채팅 최대 글자 수
+- 접속 QR 표시/인쇄 (church-cafe `qrcode.ts`)
+- 데이터 보관: `retention_until` 설정 + "행사 데이터 영구 삭제" 버튼(비밀번호 재확인)
+
+### 5-4. 엑셀/CSV `/api/admin/export` (Node 런타임)
+
+- `exceljs`로 XLSX 생성. 시트 1 기도제목(접수번호, 이름, 기도내용, 접수 일시(KST), 이름 공개, 기도내용 공개, 송출상태) / 시트 2 실시간 채팅(접수번호, 이름, 채팅내용, 접수 일시, 송출상태) / 시트 3 참여 현황
+- 각 시트 헤더 **자동 필터**, 기도내용 셀 `wrapText`(줄바꿈 유지), 열 너비 지정
+- CSV: UTF-8 BOM + **수식 인젝션 방어**(church-cafe 로직 재사용)
+- 전체 / 기도만 / 채팅만 / **현재 필터 적용 결과** 다운로드
+- 파일명 `{연도}_{행사명}_{종류}.xlsx` — 한글 파일명은 `Content-Disposition: attachment; filename*=UTF-8''...`(RFC 5987)로 인코딩
+- 관리자 인증 필수. 이름은 원래 이름 그대로(비공개 선택 여부는 별도 열)
+
+---
+
+## 6. 보안·개인정보
+
+- `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_PASSWORD`, `ADMIN_SESSION_SECRET`, `DISPLAY_KEY`, `CRON_SECRET`에는 **절대 `NEXT_PUBLIC_` 붙이지 말 것**
+- 비공개 기도내용은 `/api/display/*`, `chat_feed`, 공개 API 어디에서도 반환되지 않아야 한다 (관리자 API만)
+- 개인정보 패턴 자동 감지 → flagged: 휴대폰 번호, 주민등록번호 형식, 이메일, 계좌번호 형식
+- church-cafe의 `next.config.ts` 보안 헤더 재사용. CSP `connect-src`에 Supabase `https://*.supabase.co`, `wss://*.supabase.co` 포함 확인
+- 관리자/디스플레이 쓰기 API는 Same-Origin 검사
+
+---
+
+## 7. church-cafe에서 재사용 (https://github.com/daegyun2/church-cafe)
+
+| 파일 | 용도 | 수정 사항 |
+|---|---|---|
+| `src/lib/adminAuth.ts` | 세션 쿠키, 로그인 잠금 | PIN → 비밀번호, 쿠키 이름 변경 |
+| `src/lib/security.ts` | same-origin, safeEqual, IP 해시, UUID 검증, CSV 방어 | **IP 속도 제한 함수는 사용하지 않음** |
+| `src/lib/supabaseAdmin.ts` | service_role 클라이언트 | 카페 전용 매핑 함수 제거 |
+| `src/lib/useWakeLock.ts` | LED 화면 꺼짐 방지 | 그대로 |
+| `src/lib/qrcode.ts` | 접속 안내 QR | 그대로 |
+| `next.config.ts` | 보안 헤더·CSP | 그대로 |
+| `vercel.json` + `/api/keep-alive` | Supabase 일시정지 방지 | 그대로 |
+| `supabase/schema.sql`의 `realtime_signals` 패턴 | LED/관리자 실시간 신호 | 테이블 이름만 변경 |
+
+카페 전용 코드(주문, 메뉴, 푸시 알림, 치이카와 등)는 가져오지 않는다.
+
+---
+
+## 8. 환경 변수 (`.env.example`에 작성, Vercel은 **Production과 Preview 둘 다** 등록)
+
+```
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_EVENT_SLUG=newyear-2026
+SUPABASE_SERVICE_ROLE_KEY=
+ADMIN_PASSWORD=
+ADMIN_SESSION_SECRET=
+DISPLAY_KEY=
+CRON_SECRET=
+```
+
+---
+
+## 9. 작업 순서 (마일스톤)
+
+**작업 방식 (2026-12-21 변경)**
+- **M0~M5는 멈추지 말고 연속 진행.** 마일스톤마다 `npm run build`가 통과하면 커밋하고 다음으로 넘어간다.
+- **사용자가 직접 해야 하는 일에 막힐 때만 멈추고**, 할 일을 한 번에 정리해서 알린다.
+- `git push`는 **build가 통과한 커밋에 한해 `main`으로** 해도 된다.
+- DB 스키마 적용과 `test.sql` 검증은 Supabase MCP(`apply_migration`, `execute_sql`)로 한다.
+- M5가 끝나면 ① 만든 것 ② 사용자가 직접 확인할 것(명령어·URL·SQL) ③ 남은 이슈를 한 번에 보고한다.
+- 계획 상세는 `docs/PLAN.md`.
+
+| # | 목표 | 완료 기준 |
+|---|---|---|
+| M0 | 프로젝트 세팅: Next.js 15 + TS + Tailwind, 재사용 파일 이식, `.env.example`, README 골격 | `npm run build` 성공 |
+| M1 | `supabase/schema.sql` (테이블·트리거·RPC·RLS·시드) + 검증용 `supabase/test.sql` | SQL Editor에서 제출·중복·속도 제한·승인 흐름이 test.sql로 확인됨 |
+| M2 | 성도용 `/` + `/api/public/*` + 폴링 훅 + outbox | 폰 2대로 전송·채팅 확인, 기도 작성 중 채팅 갱신돼도 초안 유지 |
+| M3 | LED `/display` + `/api/display/*` | 승인 → 1초 내 송출, 모드 4개, 새로고침 후 이어서 송출 |
+| M4 | 관리자 `/admin` + `/api/admin/*` | 승인/숨김/차단/설정/모드 전환이 LED에 반영 |
+| M5 | 엑셀/CSV 내보내기 | 3개 시트, 필터, 줄바꿈 유지, 한글 파일명 |
+| M6 | `loadtest/` k6 스크립트 + 실행 가이드 | 1,000 VU: 폴링 + 전송 동시. p95 응답·오류율 리포트 |
+| M7 | 운영 문서 `docs/OPERATIONS.md` | 당일 체크리스트, 장애 대응(LED를 guide 모드로 고정 등), 종료 후 백업 절차(XLSX + `pg_dump` 수동 절차 — Free 플랜은 백업 다운로드 불가라 앱 기능 대신 문서로 대체) |
+
+### 부하 테스트(M6) 주의
+- 한 PC에서 1,000 VU를 돌리면 모든 요청이 같은 participant/IP처럼 보일 수 있다 → VU마다 다른 기기 UUID 사용
+- 폴링은 Supabase REST에 직접, 전송은 Vercel API로 (실제와 같은 경로)
+- Vercel Hobby 한도를 테스트로 소진하지 않도록 전송 비율은 현실적으로(1인당 기도 1~2건, 채팅 수 건)
+
+---
+
+## 10. 하지 말 것
+
+- 폰에서 Supabase Realtime 구독 / Presence 사용
+- 폰의 반복 요청(폴링·heartbeat)을 Vercel API로 보내기
+- IP 기반 속도 제한
+- 행사 생성·복제·이전 행사 조회 UI (향후 확장 범위)
+- 4자리 PIN 관리자 인증
+- 비밀 키에 `NEXT_PUBLIC_` 접두사
+- 확정사항(1장)을 묻지 않고 변경
+
+## 11. 코딩 규칙
+
+- UI 문구와 주석은 한국어. 변수·함수명은 영어
+- TypeScript strict, `any` 지양. DB 타입은 `src/types/`에 정의
+- 시간은 DB에 UTC 저장, 화면·엑셀은 KST 표시
+- 새 의존성은 꼭 필요한 것만 (`exceljs`, `@supabase/supabase-js` 정도). 성도 페이지 번들 크기에 주의
