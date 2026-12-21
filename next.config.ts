@@ -45,6 +45,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // 개발 서버를 같은 와이파이의 폰에서 열 때(npm run dev:lan) 허용할 사설망 주소
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '172.*.*.*'],
   async headers() {
     return [
       {

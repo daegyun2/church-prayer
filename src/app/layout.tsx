@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { notoSerifKr, pretendard } from './fonts';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -9,13 +10,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0a0f1f',
+  themeColor: '#FAF8F5',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko">
-      <body className="antialiased">{children}</body>
+    <html lang="ko" className={`${pretendard.variable} ${notoSerifKr.variable}`}>
+      <body className="font-sans antialiased">{children}</body>
     </html>
   );
 }

@@ -5,8 +5,25 @@
 html,
 body {
   -webkit-tap-highlight-color: transparent;
-  background: #0a0f1f;
-  color: #fbf7ee;
+  background: #faf8f5;
+  color: #222220;
+}
+
+/* docs/DESIGN.md 2장: 모든 텍스트 keep-all (body와 textarea 둘 다) */
+body,
+textarea,
+input {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* docs/DESIGN.md 5-2: 포커스 링은 키보드 사용 시에만 */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid #3a4d39;
+  outline-offset: 2px;
 }
 
 /* 줄바꿈 원문 유지 + 긴 단어도 잘리지 않게 */
@@ -14,4 +31,12 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: keep-all;
+}
+
+/* <details> 기본 삼각형 숨김 (자체 아이콘 사용) */
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
 }

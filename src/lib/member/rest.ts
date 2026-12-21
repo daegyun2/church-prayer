@@ -21,6 +21,7 @@ export interface PublicEventInfo {
 
 export interface FeedItem {
   feed_seq: number;
+  chat_seq: number;
   display_name: string;
   content: string;
   created_at: string;
@@ -47,7 +48,7 @@ export async function touchParticipant(eventSlug: string, participantId: string 
   return (await res.json()) as PublicEventInfo | null;
 }
 
-const FEED_SELECT = 'feed_seq,display_name,content,created_at';
+const FEED_SELECT = 'feed_seq,chat_seq,display_name,content,created_at';
 
 /** 새 채팅만: feed_seq > afterSeq (오름차순) */
 export async function fetchFeedAfter(eventId: string, afterSeq: number, limit = 100): Promise<FeedItem[]> {

@@ -1,15 +1,26 @@
 'use client';
 
-// 실시간 응원 채팅: 피드(폴링)와 입력. 기도 입력과 상태를 공유하지 않는다
+// 응원 채팅 — docs/DESIGN.md 5-6, 5-7
+// 피드(폴링)와 입력. 기도 입력과 상태를 공유하지 않는다.
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { SendIcon } from '@/components/member/icons';
 import { FeedItem } from '@/lib/member/rest';
 import { messageForCode } from '@/lib/member/messages';
 import { submitViaOutbox } from '@/lib/member/outbox';
-import { STORAGE_KEYS, charCount, newUuid, readStorage, writeStorage } from '@/lib/member/storage';
+import {
+  STORAGE_KEYS,
+  addMyChatSeq,
+  charCount,
+  formatKstTime,
+  newUuid,
+  readMyChatSeqs,
+  readStorage,
+  writeStorage,
+} from '@/lib/member/storage';
 import { useChatFeed } from '@/lib/member/useChatFeed';
 
-const FeedList = memo(function FeedList({ items }: { items: FeedItem[] }) {
+const FeedList = memo(function FeedList({ items, mine }: { items: FeedItem[]; mine: Set<number> }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
 
@@ -26,19 +37,28 @@ const FeedList = memo(function FeedList({ items }: { items: FeedItem[] }) {
         const el = e.currentTarget;
         stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
       }}
-      className="h-[42dvh] min-h-[220px] overflow-y-auto rounded-xl bg-night-900 p-3"
-      aria-live="polite"
+      className="h-[44dvh] min-h-[240px] overflow-y-auto border-y border-line"
+      aria-label="응원 채팅 목록"
     >
       {items.length === 0 ? (
-        <p className="pt-10 text-center text-[17px] text-warm-300">첫 응원 메시지를 남겨 주세요 💬</p>
+        <p className="pt-12 text-center text-body text-ink-sub">첫 응원 메시지를 남겨 주세요</p>
       ) : (
-        <ul className="flex flex-col gap-2">
-          {items.map((m) => (
-            <li key={m.feed_seq} className="text-[18px] leading-snug">
-              <span className="mr-2 font-bold text-warm-300">{m.display_name}</span>
-              <span className="prewrap text-warm-50">{m.content}</span>
-            </li>
-          ))}
+        <ul>
+          {items.map((m) => {
+            const isMine = mine.has(m.chat_seq);
+            return (
+              <li key={m.feed_seq} className={`border-b border-line px-3 py-3 last:border-b-0 ${isMine ? 'bg-paper-2' : ''}`}>
+                <div className="flex items-baseline gap-2">
+                  <span className={`text-label font-bold ${isMine ? 'text-accent' : 'text-ink'}`}>
+                    {m.display_name}
+                    {isMine ? ' (나)' : ''}
+                  </span>
+                  <span className="text-time text-ink-sub">{formatKstTime(m.created_at)}</span>
+                </div>
+                <p className="prewrap mt-1 text-body text-ink">{m.content}</p>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -63,19 +83,22 @@ function ChatPanelImpl({
   const { items, refreshSoon } = useChatFeed(eventId);
   const [text, setText] = useState('');
   const [anon, setAnon] = useState(false);
+  const [mine, setMine] = useState<Set<number>>(() => new Set());
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const sendingRef = useRef(false);
 
   useEffect(() => {
     setAnon(readStorage(STORAGE_KEYS.namePublic) === 'anon');
+    setMine(readMyChatSeqs());
   }, []);
 
   const count = charCount(text);
   const over = count > maxLen;
+  const empty = text.trim().length === 0;
 
   async function send() {
-    if (sendingRef.current || text.trim().length === 0 || over) return;
+    if (sendingRef.current || empty || over) return;
     sendingRef.current = true;
     setSending(true);
     setNotice(null);
@@ -87,11 +110,12 @@ function ChatPanelImpl({
     });
     if (outcome.type === 'ok') {
       setText('');
-      setNotice(outcome.status === 'pending' ? '확인 후 표시됩니다.' : null);
+      if (typeof outcome.seq === 'number') setMine(addMyChatSeq(outcome.seq));
+      setNotice(outcome.status === 'pending' ? '담당자 확인 후 보여요.' : null);
       refreshSoon();
     } else if (outcome.type === 'retry') {
       setText('');
-      setNotice(outcome.reason === 'rate_limited' ? '잠시 후 자동으로 보냅니다.' : '연결되면 자동으로 다시 보냅니다.');
+      setNotice(outcome.reason === 'rate_limited' ? '잠시 후 자동으로 보내요.' : '연결되면 자동으로 보내요.');
     } else {
       if (outcome.code === 'no_consent') onNeedConsent();
       setNotice(messageForCode(outcome.code, outcome));
@@ -101,38 +125,51 @@ function ChatPanelImpl({
   }
 
   return (
-    <section className="rounded-2xl bg-night-800 p-4">
-      <h2 className="mb-3 text-[21px] font-extrabold text-warm-50">응원 채팅</h2>
-      <FeedList items={items} />
+    <section aria-labelledby="chat-title" className="py-section">
+      <div className="mb-item flex items-center justify-between">
+        <h2 id="chat-title" className="text-section font-bold text-ink">
+          응원 채팅
+        </h2>
+        <span className="flex items-center gap-2 text-sub font-semibold text-accent">
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
+          실시간
+        </span>
+      </div>
+
+      <FeedList items={items} mine={mine} />
 
       {open ? (
-        <div className="mt-3 flex flex-col gap-2">
-          <div className="flex gap-2">
+        <form
+          className="mt-item flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <label htmlFor="chat-text" className="sr-only">
+            응원 메시지
+          </label>
+          <div className="flex items-center gap-2">
             <input
+              id="chat-text"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
               enterKeyHint="send"
-              placeholder="격려·축복 한마디"
-              aria-label="채팅 메시지"
-              className="h-14 min-w-0 flex-1 rounded-xl border-2 border-night-700 bg-night-900 px-4 text-[19px] text-warm-50 placeholder:text-night-700 focus:border-warm-300 focus:outline-none"
+              autoComplete="off"
+              placeholder="격려와 축복을 한마디로"
+              className="h-field min-w-0 flex-1 rounded-full border border-field-line bg-white px-5 text-body text-ink placeholder:text-placeholder"
             />
             <button
-              type="button"
-              onClick={send}
-              disabled={sending || text.trim().length === 0 || over}
-              className="h-14 shrink-0 rounded-xl bg-warm-300 px-5 text-[19px] font-extrabold text-night-950 disabled:bg-night-700 disabled:text-warm-300"
+              type="submit"
+              aria-label="응원 보내기"
+              disabled={sending || empty || over}
+              className="flex h-field w-field shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg disabled:bg-track disabled:text-placeholder"
             >
-              {sending ? '…' : '보내기'}
+              <SendIcon size={24} />
             </button>
           </div>
           <div className="flex items-center justify-between">
-            <label className="flex min-h-[48px] cursor-pointer items-center gap-2 text-[17px] text-warm-100">
+            <label className="flex min-h-touch cursor-pointer items-center gap-2 text-label text-ink">
               <input
                 type="checkbox"
                 checked={anon}
@@ -140,18 +177,22 @@ function ChatPanelImpl({
                   setAnon(e.target.checked);
                   writeStorage(STORAGE_KEYS.namePublic, e.target.checked ? 'anon' : null);
                 }}
-                className="h-6 w-6 accent-amber-300"
+                className="h-5 w-5 accent-[#3A4D39]"
               />
               익명으로 보내기
             </label>
-            <span className={`text-[15px] ${over ? 'font-bold text-red-300' : 'text-warm-300'}`}>
+            <span className={`text-time ${over ? 'font-bold text-danger' : 'text-ink-sub'}`}>
               {count}/{maxLen}
             </span>
           </div>
-          {notice && <p className="text-[16px] text-amber-200">{notice}</p>}
-        </div>
+          {notice && (
+            <p role="status" className="text-sub-lg text-ink-sub">
+              {notice}
+            </p>
+          )}
+        </form>
       ) : (
-        <p className="mt-3 text-center text-[17px] text-warm-300">지금은 채팅 접수 시간이 아닙니다.</p>
+        <p className="mt-item rounded-ui bg-paper-2 p-4 text-body text-ink">지금은 채팅 접수 시간이 아니에요.</p>
       )}
     </section>
   );

@@ -21,3 +21,9 @@ loadtest/results/
 .DS_Store
 Thumbs.db
 *.log
+
+# 에디터 임시 파일
+*.swp
+*.swo
+*.un~
+*~

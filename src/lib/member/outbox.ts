@@ -19,7 +19,7 @@ export interface OutboxItem {
 }
 
 export type SendOutcome =
-  | { type: 'ok'; status?: string; duplicate: boolean }
+  | { type: 'ok'; status?: string; seq?: number; duplicate: boolean }
   | { type: 'retry'; retryAfter?: number; reason: 'network' | 'server' | 'rate_limited' }
   | { type: 'fail'; code: string; retryAfter?: number; maxLen?: number };
 
@@ -83,7 +83,12 @@ async function postItem(item: OutboxItem): Promise<SendOutcome> {
       // 본문 없는 응답
     }
     if (res.ok && data.ok) {
-      return { type: 'ok', status: data.status as string | undefined, duplicate: data.code === 'duplicate' };
+      return {
+        type: 'ok',
+        status: data.status as string | undefined,
+        seq: typeof data.seq === 'number' ? data.seq : undefined,
+        duplicate: data.code === 'duplicate',
+      };
     }
     const code = typeof data.code === 'string' ? data.code : 'server_error';
     const retryAfter = typeof data.retryAfter === 'number' ? data.retryAfter : undefined;

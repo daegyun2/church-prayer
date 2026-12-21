@@ -5,7 +5,10 @@ interface Option<T extends string> {
   label: string;
 }
 
-/** 큰 2지선다 토글 (터치 영역 48px 이상) */
+/**
+ * 2지선다 세그먼트 — docs/DESIGN.md 5-1
+ * 선택: accent 배경 + 흰 글자 700 / 나머지: 투명 + ink-sub. 평면, 테두리 없음, 전환 0.15초
+ */
 export function Segmented<T extends string>({
   label,
   value,
@@ -21,8 +24,8 @@ export function Segmented<T extends string>({
 }) {
   return (
     <div>
-      <div className="mb-1 text-[17px] font-semibold text-warm-100">{label}</div>
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={label}>
+      <div className="mb-2 text-label font-semibold text-ink">{label}</div>
+      <div className="grid grid-cols-2 gap-1 rounded-ui bg-track p-[3px]" role="radiogroup" aria-label={label}>
         {options.map((o) => {
           const active = o.value === value;
           return (
@@ -33,10 +36,8 @@ export function Segmented<T extends string>({
               aria-checked={active}
               disabled={disabled}
               onClick={() => onChange(o.value)}
-              className={`min-h-[52px] rounded-xl border-2 px-3 text-[18px] font-bold transition-colors ${
-                active
-                  ? 'border-warm-300 bg-warm-300 text-night-950'
-                  : 'border-night-700 bg-night-800 text-warm-100'
+              className={`h-seg rounded-seg px-2 text-label transition-colors duration-seg ${
+                active ? 'bg-accent font-bold text-accent-fg' : 'bg-transparent font-medium text-ink-sub'
               } disabled:opacity-50`}
             >
               {o.label}

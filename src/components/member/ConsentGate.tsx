@@ -1,18 +1,25 @@
 'use client';
 
+// 첫 접속 — docs/DESIGN.md 5-11
+// 이름 입력이 먼저. 동의는 paper-2 박스 하나에 체크박스 한 줄 + "자세히 보기" 아코디언(기본 접힘)
+
 import { useState } from 'react';
+import { ChevronDownIcon, LogoMark } from '@/components/member/icons';
 import { messageForCode } from '@/lib/member/messages';
 import { charCount } from '@/lib/member/storage';
 
-/** 최초 접속: 개인정보 수집·이용·공개 동의 + 이름 입력 (1회) */
 export function ConsentGate({
   deviceId,
   title,
+  slogan,
+  year,
   initialName,
   onDone,
 }: {
   deviceId: string;
   title: string;
+  slogan: string;
+  year?: number;
   initialName: string;
   onDone: (name: string) => void;
 }) {
@@ -22,7 +29,8 @@ export function ConsentGate({
   const [error, setError] = useState<string | null>(null);
 
   const trimmed = name.trim();
-  const canSubmit = agreed && charCount(trimmed) >= 1 && charCount(trimmed) <= 20 && !busy;
+  const nameOk = charCount(trimmed) >= 1 && charCount(trimmed) <= 20;
+  const canSubmit = agreed && nameOk && !busy;
 
   async function submit() {
     if (!canSubmit) return;
@@ -48,62 +56,82 @@ export function ConsentGate({
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-lg flex-col gap-6 px-5 py-8">
+    <main className="mx-auto flex min-h-dvh max-w-phone flex-col px-gutter pb-10 pt-12">
       <header className="text-center">
-        <p className="text-[18px] text-warm-300">{title || '송구영신예배'}</p>
-        <h1 className="mt-1 text-[28px] font-extrabold text-warm-50">함께 기도해요</h1>
+        <LogoMark size={44} className="mx-auto text-accent" />
+        <p className="mt-4 text-sub-lg font-semibold text-accent">
+          {year ? `${year} ` : ''}
+          {title || '송구영신예배'}
+        </p>
+        <h1 className="mt-2 font-serif text-title font-bold text-ink">{slogan || '복음의 빛, 기도의 빛'}</h1>
+        <p className="mt-3 text-body text-ink-sub">기도제목과 응원을 함께 나눠요</p>
       </header>
 
-      <section className="rounded-2xl bg-night-800 p-5 text-[17px] leading-relaxed text-warm-100">
-        <h2 className="mb-2 text-[19px] font-bold text-warm-50">개인정보 수집·이용·공개 동의</h2>
-        <ul className="list-disc space-y-1 pl-5">
-          <li>수집 항목: 이름, 기도제목, 채팅 내용, 접수 시각</li>
-          <li>이용 목적: 예배 중 본당 화면 송출과 기도 사역</li>
-          <li>공개 범위: <b>공개를 선택한 글만</b> 본당 화면에 표시됩니다. 비공개 기도는 담당 교역자만 봅니다.</li>
-          <li>보관: 교회가 정한 기간 동안 보관 후 삭제합니다.</li>
-        </ul>
-        <p className="mt-3 text-[15px] text-warm-300">동의하지 않으시면 참여가 어렵습니다.</p>
-      </section>
-
-      <label className="flex min-h-[56px] cursor-pointer items-center gap-3 rounded-2xl border-2 border-night-700 bg-night-800 px-4">
-        <input
-          type="checkbox"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          className="h-7 w-7 accent-amber-300"
-        />
-        <span className="text-[19px] font-bold text-warm-50">위 내용에 동의합니다</span>
-      </label>
-
-      <div>
-        <label htmlFor="name" className="mb-2 block text-[19px] font-bold text-warm-50">
-          이름
-        </label>
-        <input
-          id="name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={20}
-          autoComplete="name"
-          placeholder="예: 홍길동"
-          className="h-14 w-full rounded-xl border-2 border-night-700 bg-night-900 px-4 text-[20px] text-warm-50 placeholder:text-night-700 focus:border-warm-300 focus:outline-none"
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void submit();
-          }}
-        />
-        <p className="mt-1 text-[15px] text-warm-300">한 번만 입력하면 다음부터 자동으로 쓰입니다.</p>
-      </div>
-
-      {error && <p className="rounded-xl bg-red-900/60 p-3 text-[17px] text-red-100">{error}</p>}
-
-      <button
-        type="button"
-        onClick={submit}
-        disabled={!canSubmit}
-        className="min-h-[60px] rounded-2xl bg-warm-300 text-[22px] font-extrabold text-night-950 disabled:bg-night-700 disabled:text-warm-300"
+      <form
+        className="mt-10 flex flex-col gap-item"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
       >
-        {busy ? '잠시만요…' : '시작하기'}
-      </button>
+        <div>
+          <label htmlFor="member-name" className="mb-2 block text-label-lg font-bold text-ink">
+            이름을 알려 주세요
+          </label>
+          <input
+            id="member-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={20}
+            autoComplete="name"
+            placeholder="예: 김은혜"
+            className="h-field w-full rounded-ui border border-field-line bg-white px-4 text-input text-ink placeholder:text-placeholder"
+          />
+          <p className="mt-2 text-sub text-ink-sub">기도제목과 채팅에 같은 이름이 쓰여요. 나중에 바꿀 수 있어요.</p>
+        </div>
+
+        <div className="rounded-ui bg-paper-2 px-4 py-3">
+          <label className="flex min-h-touch cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="h-6 w-6 shrink-0 accent-[#3A4D39]"
+            />
+            <span className="text-body font-semibold text-ink">개인정보 수집·이용·공개에 동의합니다</span>
+          </label>
+          <details className="group mt-1">
+            <summary className="flex min-h-touch cursor-pointer items-center gap-1 text-sub-lg text-ink-sub">
+              자세히 보기
+              <ChevronDownIcon size={18} className="transition-transform duration-seg group-open:rotate-180" />
+            </summary>
+            <ul className="mt-1 list-disc space-y-1 pb-2 pl-5 text-sub-lg text-ink-sub">
+              <li>모으는 항목: 이름, 기도제목, 채팅 내용, 보낸 시각</li>
+              <li>쓰는 곳: 예배 중 본당 화면 송출과 함께 기도하는 일</li>
+              <li>
+                공개 범위: <b className="text-ink">공개를 고른 글만</b> 본당 화면에 보여요. 담당자만 보도록 고른 기도는
+                화면에 나오지 않아요.
+              </li>
+              <li>보관: 교회가 정한 기간 동안 보관한 뒤 삭제해요.</li>
+              <li>동의하지 않으면 참여할 수 없어요.</li>
+            </ul>
+          </details>
+        </div>
+
+        {error && (
+          <p role="alert" className="text-body font-semibold text-danger">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={!canSubmit}
+          className="mt-2 h-btn rounded-ui bg-accent text-[20px] font-bold text-accent-fg disabled:bg-track disabled:text-placeholder"
+        >
+          {busy ? '잠시만요…' : '시작하기'}
+        </button>
+      </form>
     </main>
   );
 }

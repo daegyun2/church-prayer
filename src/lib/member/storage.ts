@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   prayerDraft: `${prefix}prayer_draft`,
   outbox: `${prefix}outbox`,
   namePublic: `${prefix}name_public`,
+  myChats: `${prefix}my_chats`, // 내가 보낸 채팅 seq (내 메시지 강조용)
 } as const;
 
 export function readStorage(key: string): string | null {
@@ -54,4 +55,31 @@ export function getOrCreateDeviceId(): string {
 /** 서버(char_length)와 같은 방식으로 글자 수 계산: 코드포인트 단위 */
 export function charCount(text: string): number {
   return Array.from(text).length;
+}
+
+/** 내가 보낸 채팅 seq 목록 (최근 100개) */
+export function readMyChatSeqs(): Set<number> {
+  try {
+    const parsed: unknown = JSON.parse(readStorage(STORAGE_KEYS.myChats) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === 'number') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function addMyChatSeq(seq: number): Set<number> {
+  const next = Array.from(readMyChatSeqs());
+  next.push(seq);
+  const trimmed = next.slice(-100);
+  writeStorage(STORAGE_KEYS.myChats, JSON.stringify(trimmed));
+  return new Set(trimmed);
+}
+
+/** KST 시:분 */
+export function formatKstTime(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  } catch {
+    return '';
+  }
 }

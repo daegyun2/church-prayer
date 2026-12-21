@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChatPanel } from '@/components/member/ChatPanel';
 import { ConsentGate } from '@/components/member/ConsentGate';
+import { LogoMark, PencilIcon } from '@/components/member/icons';
 import { PrayerComposer } from '@/components/member/PrayerComposer';
 import { messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, useOutbox } from '@/lib/member/outbox';
@@ -31,9 +32,9 @@ export function MemberApp() {
     () =>
       onOutboxResult((item, outcome, background) => {
         if (!background) return;
-        const what = item.kind === 'prayer' ? '기도제목' : '채팅';
-        if (outcome.type === 'ok') setToast(`미전송 ${what}이(가) 전송되었습니다 ✅`);
-        else if (outcome.type === 'fail') setToast(`${what} 전송 실패: ${messageForCode(outcome.code, outcome)}`);
+        const what = item.kind === 'prayer' ? '기도제목' : '응원 메시지';
+        if (outcome.type === 'ok') setToast(`보관해 둔 ${what}를 보냈어요`);
+        else if (outcome.type === 'fail') setToast(`${what}를 보내지 못했어요. ${messageForCode(outcome.code, outcome)}`);
       }),
     []
   );
@@ -49,7 +50,7 @@ export function MemberApp() {
   }, []);
 
   if (!ready) {
-    return <main className="min-h-dvh" />;
+    return <main className="min-h-dvh bg-paper" />;
   }
 
   if (!consented) {
@@ -57,6 +58,8 @@ export function MemberApp() {
       <ConsentGate
         deviceId={deviceId}
         title={info?.title ?? ''}
+        slogan={info?.slogan ?? ''}
+        year={info?.year}
         initialName={name}
         onDone={(n) => {
           writeStorage(STORAGE_KEYS.name, n);
@@ -68,12 +71,12 @@ export function MemberApp() {
     );
   }
 
+  const pendingTotal = pending.prayer + pending.chat;
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-lg flex-col gap-4 px-4 pb-10 pt-5">
-      <Header
-        title={info?.title ?? ''}
-        year={info?.year}
-        slogan={info?.slogan ?? ''}
+    <main className="mx-auto min-h-dvh max-w-phone px-gutter pb-12">
+      <TopBar
+        caption={`${info?.year ? `${info.year} ` : ''}${info?.title ?? ''}`}
         name={name}
         deviceId={deviceId}
         onNameChanged={(n) => {
@@ -82,14 +85,16 @@ export function MemberApp() {
         }}
       />
 
-      {offline && (
-        <p className="rounded-xl bg-amber-900 p-3 text-center text-[17px] text-amber-50">
-          인터넷 연결이 불안정합니다. 자동으로 다시 연결합니다.
-        </p>
-      )}
-      {pending.prayer + pending.chat > 0 && (
-        <p className="rounded-xl bg-night-700 p-3 text-center text-[16px] text-warm-100">
-          보내지 못한 글 {pending.prayer + pending.chat}건 — 연결되면 자동으로 보냅니다
+      <header className="border-b border-line pb-section pt-8 text-center">
+        <h1 className="font-serif text-title font-bold text-ink">{info?.slogan || '복음의 빛, 기도의 빛'}</h1>
+        <p className="mt-3 text-body text-ink-sub">함께 기도하고, 서로 응원해요</p>
+      </header>
+
+      {(offline || pendingTotal > 0) && (
+        <p role="status" className="mt-6 rounded-ui bg-paper-2 px-4 py-3 text-sub-lg text-ink">
+          {offline ? '인터넷 연결이 불안정해요. 자동으로 다시 연결할게요.' : ''}
+          {offline && pendingTotal > 0 ? <br /> : null}
+          {pendingTotal > 0 ? `보내지 못한 글 ${pendingTotal}건을 보관 중이에요. 연결되면 자동으로 보내요.` : ''}
         </p>
       )}
 
@@ -112,7 +117,7 @@ export function MemberApp() {
       {toast && (
         <div
           role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-lg rounded-2xl bg-warm-100 p-4 text-center text-[18px] font-bold text-night-950 shadow-xl"
+          className="fixed inset-x-gutter bottom-6 z-50 mx-auto max-w-[432px] rounded-ui border border-field-line bg-paper-2 px-4 py-3 text-center text-body font-semibold text-ink"
         >
           {toast}
         </div>
@@ -121,17 +126,14 @@ export function MemberApp() {
   );
 }
 
-function Header({
-  title,
-  year,
-  slogan,
+/** 상단 바: 로고 + 행사명 / 오른쪽 이름 칩 "김은혜 님 ✎" (docs/DESIGN.md 5-12) */
+function TopBar({
+  caption,
   name,
   deviceId,
   onNameChanged,
 }: {
-  title: string;
-  year?: number;
-  slogan: string;
+  caption: string;
   name: string;
   deviceId: string;
   onNameChanged: (name: string) => void;
@@ -170,50 +172,62 @@ function Header({
   }
 
   return (
-    <header className="text-center">
-      <p className="text-[16px] text-warm-300">{year ? `${year} ` : ''}{title}</p>
-      <h1 className="mt-1 text-[26px] font-extrabold leading-tight text-warm-50">{slogan || '복음의 빛, 기도의 빛'}</h1>
-      <div className="mt-3 flex items-center justify-center gap-2">
-        {editing ? (
-          <>
+    <div className="pt-4">
+      <div className="flex min-h-touch items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <LogoMark size={28} className="shrink-0 text-accent" />
+          <span className="truncate text-sub-lg font-semibold text-accent">{caption}</span>
+        </div>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(name);
+              setError(null);
+              setEditing(true);
+            }}
+            aria-label={`이름 바꾸기 (지금: ${name})`}
+            className="flex min-h-touch shrink-0 items-center gap-1 rounded-full bg-paper-2 px-4 text-label text-ink"
+          >
+            <span>
+              <b className="font-bold">{name}</b> 님
+            </span>
+            <PencilIcon size={18} className="text-ink-sub" />
+          </button>
+        )}
+      </div>
+
+      {editing && (
+        <form
+          className="mt-3 rounded-ui bg-paper-2 p-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <label htmlFor="rename" className="mb-2 block text-label font-bold text-ink">
+            새 이름
+          </label>
+          <div className="flex gap-2">
             <input
+              id="rename"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               maxLength={20}
-              aria-label="이름"
-              className="h-12 w-40 rounded-xl border-2 border-warm-300 bg-night-900 px-3 text-[18px] text-warm-50 focus:outline-none"
+              autoFocus
+              className="h-field min-w-0 flex-1 rounded-ui border border-field-line bg-white px-4 text-input text-ink"
             />
-            <button
-              type="button"
-              onClick={save}
-              disabled={busy}
-              className="h-12 rounded-xl bg-warm-300 px-4 text-[17px] font-bold text-night-950"
-            >
-              저장
+            <button type="submit" disabled={busy} className="h-field shrink-0 rounded-ui bg-accent px-5 text-label font-bold text-accent-fg">
+              {busy ? '저장 중…' : '저장'}
             </button>
-            <button type="button" onClick={() => setEditing(false)} className="h-12 px-2 text-[16px] text-warm-300">
-              취소
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="text-[19px] text-warm-100">
-              <b className="text-warm-50">{name}</b> 님
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setDraft(name);
-                setEditing(true);
-              }}
-              className="min-h-[48px] px-2 text-[16px] text-warm-300 underline"
-            >
-              이름 수정
-            </button>
-          </>
-        )}
-      </div>
-      {error && <p className="mt-1 text-[16px] text-red-300">{error}</p>}
-    </header>
+          </div>
+          <p className="mt-2 text-sub text-ink-sub">이미 보낸 글의 이름은 바뀌지 않아요.</p>
+          {error && <p className="mt-1 text-sub-lg font-semibold text-danger">{error}</p>}
+          <button type="button" onClick={() => setEditing(false)} className="mt-1 min-h-touch text-sub-lg text-ink-sub underline">
+            취소
+          </button>
+        </form>
+      )}
+    </div>
   );
 }
