@@ -22,6 +22,7 @@ export function SettingsPanel({
 }) {
   return (
     <div className="flex flex-col gap-4">
+      <ExportPanel />
       <MetaForm event={event} onMeta={onMeta} busy={busy} />
       <Panel title="송출 세부 설정">
         <div className="grid gap-4 md:grid-cols-2">
@@ -280,6 +281,31 @@ function RetentionPanel({ event, onPatch, busy }: { event: AdminEvent; onPatch: 
           {msg && <p className="mt-2 text-[15px] font-semibold text-ink">{msg}</p>}
         </form>
       </div>
+    </Panel>
+  );
+}
+
+function ExportPanel() {
+  const link = (href: string, label: string, primary = false) => (
+    <a
+      href={href}
+      className={`inline-flex min-h-[48px] items-center rounded-ui border px-4 text-[16px] font-semibold ${
+        primary ? 'border-accent bg-accent text-accent-fg' : 'border-field-line bg-white text-ink'
+      }`}
+    >
+      {label}
+    </a>
+  );
+  return (
+    <Panel title="내려받기">
+      <div className="flex flex-wrap gap-2">
+        {link('/api/admin/export?scope=all&format=xlsx', '전체 엑셀 (3개 시트)', true)}
+        {link('/api/admin/export?scope=prayer&format=xlsx', '기도제목만 엑셀')}
+        {link('/api/admin/export?scope=chat&format=xlsx', '채팅만 엑셀')}
+        {link('/api/admin/export?scope=prayer&format=csv', '기도제목 CSV')}
+        {link('/api/admin/export?scope=chat&format=csv', '채팅 CSV')}
+      </div>
+      <p className="mt-2 text-[14px] text-ink-sub">검색 결과만 받으려면 &apos;전체 목록&apos; 탭에서 필터를 적용한 뒤 &apos;이 결과 엑셀&apos;을 누르세요. 삭제한 글은 빠집니다.</p>
     </Panel>
   );
 }

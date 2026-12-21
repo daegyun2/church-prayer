@@ -47,6 +47,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // 개발 서버를 같은 와이파이의 폰에서 열 때(npm run dev:lan) 허용할 사설망 주소
   allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '172.*.*.*'],
+  // exceljs는 서버(Node)에서만 사용. 번들링하지 않고 node_modules에서 직접 로드
+  serverExternalPackages: ['exceljs'],
   async headers() {
     return [
       {
