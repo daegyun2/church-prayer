@@ -4,6 +4,7 @@
 // 상단: 로고·행사명·표어 / 중앙 70%: 기도제목 / 오른쪽 30%: 채팅 / 하단: 접수 건수
 // 모드: guide(접속 안내) | live | prayer_full(합심기도) | closing(마무리)
 
+import { captionLine, churchName, eventTitle, tabTitle, yearEvent } from '@/lib/eventText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QrSvg } from '@/components/display/QrSvg';
 import { ScrollTicker } from '@/components/display/ScrollTicker';
@@ -67,6 +68,11 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const [state, setState] = useState(initial);
   const s = state.settings;
   const mode = s.display_mode;
+
+  // 브라우저 탭 제목: "{title} · {church_name}"
+  useEffect(() => {
+    document.title = tabTitle(state);
+  }, [state]);
 
   // 기도/채팅 각각 독립 대기열 (첫 커서는 서버 저장값 → 새로고침해도 이어서 송출)
   const prayerOnScreen = useRef<() => number[]>(() => []);
@@ -187,7 +193,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   return (
     <>
       <Stage>
-        <Header title={state.title} year={state.year} slogan={state.slogan} />
+        <Header state={state} />
 
         <div className="absolute inset-x-0 flex" style={{ top: HEADER_H, height: 1080 - HEADER_H - FOOTER_H }}>
           <section
@@ -227,7 +233,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
 
         <Footer prayers={state.counts.prayers} chats={state.counts.chats} />
 
-        {mode === 'guide' && <GuideMode title={state.title} slogan={state.slogan} />}
+        {mode === 'guide' && <GuideMode state={state} />}
         {mode === 'closing' && <ClosingMode state={state} />}
 
         {!realtimeOk && (
@@ -247,15 +253,19 @@ function Logo() {
   return <img src="/brand/logo.png" alt="" className="h-[88px] w-auto" onError={() => setOk(false)} />;
 }
 
-function Header({ title, year, slogan }: { title: string; year: number; slogan: string }) {
+/** 상단: 왼쪽 위 "{church_name} {year} {event_name}" / 큰 세리프 제목(title) / 금색 표어(slogan) */
+function Header({ state }: { state: DisplayState }) {
   return (
     <header className="absolute inset-x-0 top-0 flex items-center gap-8 border-b border-night-700 px-16" style={{ height: HEADER_H }}>
       <Logo />
-      <div className="min-w-0">
-        <div className="text-[30px] font-semibold text-warm-300">
-          {year} {title}
+      <div className="min-w-0 flex-1">
+        <div className="text-[24px] font-semibold leading-tight text-warm-300">
+          {churchName(state)} {yearEvent(state)}
         </div>
-        <div className="truncate font-serif text-[52px] font-bold leading-tight text-warm-50">{slogan}</div>
+        <div className="flex min-w-0 items-baseline gap-8">
+          <div className="shrink-0 font-serif text-[50px] font-bold leading-tight text-warm-50">{eventTitle(state)}</div>
+          {state.slogan && <div className="truncate text-[32px] font-semibold text-warm-400">{state.slogan}</div>}
+        </div>
       </div>
     </header>
   );
@@ -277,15 +287,16 @@ function Footer({ prayers, chats }: { prayers: number; chats: number }) {
   );
 }
 
-function GuideMode({ title, slogan }: { title: string; slogan: string }) {
+function GuideMode({ state }: { state: DisplayState }) {
   const [url, setUrl] = useState('');
   useEffect(() => setUrl(`${window.location.origin}/`), []);
   return (
     <div className="absolute inset-0 flex items-center justify-center gap-28 bg-night-900 px-24">
       <div className="rounded-3xl bg-warm-50 p-6">{url && <QrSvg text={url} size={520} />}</div>
       <div className="max-w-[860px]">
-        <div className="text-[34px] font-semibold text-warm-300">{title}</div>
-        <h1 className="mt-2 font-serif text-[76px] font-bold leading-tight text-warm-50">{slogan}</h1>
+        <div className="text-[32px] font-semibold text-warm-300">{captionLine(state)}</div>
+        <h1 className="mt-2 font-serif text-[76px] font-bold leading-tight text-warm-50">{eventTitle(state)}</h1>
+        {state.slogan && <p className="mt-3 text-[40px] font-semibold text-warm-400">{state.slogan}</p>}
         <ol className="mt-12 space-y-6 text-[44px] leading-snug text-warm-50">
           <li>
             <b className="mr-4 text-warm-300">1</b>휴대폰 카메라로 QR 코드를 비춰 주세요
@@ -315,10 +326,9 @@ function ClosingMode({ state }: { state: DisplayState }) {
   );
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center bg-night-900 px-24">
-      <div className="text-[34px] font-semibold text-warm-300">
-        {state.year} {state.title}
-      </div>
-      <h1 className="mt-2 font-serif text-[64px] font-bold text-warm-50">{state.slogan}</h1>
+      <div className="text-[34px] font-semibold text-warm-300">{yearEvent(state)}</div>
+      <h1 className="mt-2 font-serif text-[64px] font-bold text-warm-50">{eventTitle(state)}</h1>
+      {state.slogan && <p className="mt-3 text-[38px] font-semibold text-warm-400">{state.slogan}</p>}
       <div className="mt-20 flex gap-32">
         {stat('함께한 성도', state.counts.participants, '명')}
         {stat('기도제목', state.counts.prayers, '건')}
@@ -327,6 +337,9 @@ function ClosingMode({ state }: { state: DisplayState }) {
       <p className="prewrap mt-24 max-w-[1500px] text-center font-serif text-[52px] font-bold leading-snug text-warm-50">
         {state.closing_message}
       </p>
+      <div className="absolute inset-x-0 bottom-12 text-center text-[30px] text-warm-300">
+        {churchName(state)} · {eventTitle(state)}
+      </div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, useOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, getOrCreateDeviceId, readStorage, writeStorage } from '@/lib/member/storage';
 import { useEventInfo } from '@/lib/member/useEventInfo';
+import { captionLine, churchName, eventTitle, tabTitle } from '@/lib/eventText';
 
 export function MemberApp() {
   const [ready, setReady] = useState(false);
@@ -26,6 +27,11 @@ export function MemberApp() {
 
   const { info, offline } = useEventInfo(consented ? deviceId : null);
   const pending = useOutbox();
+
+  // 브라우저 탭 제목: "{title} · {church_name}"
+  useEffect(() => {
+    if (info) document.title = tabTitle(info);
+  }, [info]);
 
   // 미전송함이 백그라운드에서 전송되면 알림
   useEffect(
@@ -57,9 +63,10 @@ export function MemberApp() {
     return (
       <ConsentGate
         deviceId={deviceId}
-        title={info?.title ?? ''}
+        title={eventTitle(info)}
         slogan={info?.slogan ?? ''}
-        year={info?.year}
+        caption={captionLine(info)}
+        churchName={churchName(info)}
         initialName={name}
         onDone={(n) => {
           writeStorage(STORAGE_KEYS.name, n);
@@ -76,7 +83,7 @@ export function MemberApp() {
   return (
     <main className="mx-auto min-h-dvh max-w-phone px-gutter pb-12">
       <TopBar
-        caption={`${info?.year ? `${info.year} ` : ''}${info?.title ?? ''}`}
+        caption={captionLine(info)}
         name={name}
         deviceId={deviceId}
         onNameChanged={(n) => {
@@ -86,8 +93,8 @@ export function MemberApp() {
       />
 
       <header className="border-b border-line pb-section pt-8 text-center">
-        <h1 className="font-serif text-title font-bold text-ink">{info?.slogan || '복음의 빛, 기도의 빛'}</h1>
-        <p className="mt-3 text-body text-ink-sub">함께 기도하고, 서로 응원해요</p>
+        <h1 className="font-serif text-title font-bold text-ink">{eventTitle(info)}</h1>
+        {info?.slogan && <p className="mt-3 text-label-lg font-semibold text-accent">{info.slogan}</p>}
       </header>
 
       {(offline || pendingTotal > 0) && (

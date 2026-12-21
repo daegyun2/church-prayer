@@ -101,11 +101,17 @@
       "prayer_speed": 40, "chat_speed": 60,
       "prayer_repeat": true,
       "prayer_max_len": 500, "chat_max_len": 100,
-      "retention_until": null
+      "retention_until": null,
+      "event_name": "송구영신예배", "church_name": "첨단겨자씨교회"
     }
     ```
+  - **화면 문구 매핑 (2026-12-21 결정)**: 큰 세리프 제목 = `events.title`("복음의 빛, 기도의 빛") / 그 아래 accent(LED는 금색 `warm-400`) 한 줄 = `events.slogan`(교회 표어) /
+    맨 위 작은 줄 = `"{church_name} · {year} {event_name}"`. 탭 제목 `"{title} · {church_name}"`, 개인정보 동의 "수집 주체: {church_name}",
+    LED 왼쪽 위 `"{church_name} {year} {event_name}"`, 마무리 화면 하단 `"{church_name} · {title}"`, 엑셀 파일명 `{year}_{church_name}_{event_name}_{종류}.xlsx`. 조합 함수는 `src/lib/eventText.ts`
   - `display_mode`: `guide`(접속 안내) | `live`(기도 70% + 채팅 30%) | `prayer_full`(합심기도) | `closing`(마무리)
-  - 행사 1개만 시드: slug는 env `NEXT_PUBLIC_EVENT_SLUG` (예: `newyear-2026`)
+  - 시드 행사 2개: **`newyear-2026`(실제 행사)** + **`dev`(개발·테스트 전용)**. 앱이 쓰는 행사는 env `NEXT_PUBLIC_EVENT_SLUG`
+  - **실제 행사 slug는 Vercel Production에서만** 쓴다. 로컬(`.env.local`), Vercel Preview, 자동 검증·테스트는 전부 `dev` (2026-12-21 결정)
+  - `NEXT_PUBLIC_EVENT_SLUG`는 빌드 시점에 코드에 박힌다. 그래서 `next start`는 빌드할 때의 slug를 쓴다. 다른 slug로 검증하려면 `next dev`를 쓰거나 다시 빌드
 - **participants**: `id uuid pk`(클라이언트 기기 UUID), `event_id`, `name`, `consented_at`, `first_seen_at`, `last_seen_at`, `is_blocked bool`, `ip_hash`, `last_prayer_at`, `last_chat_at`
 - **prayers**: `seq bigserial pk`, `event_id`, `participant_id`, `author_name`(전송 시점 이름 스냅샷), `content`, `name_public bool`, `content_public bool`,
   `status`(`pending`|`approved`|`hidden`|`deleted`), `approved_seq bigint null`, `approved_at`, `display_status`(`waiting`|`displayed`|`skipped`), `displayed_at`,
@@ -227,10 +233,12 @@
 
 ## 8. 환경 변수 (`.env.example`에 작성, Vercel은 **Production과 Preview 둘 다** 등록)
 
+`NEXT_PUBLIC_EVENT_SLUG`만 환경별로 다르다: **Production = `newyear-2026`**, **Preview·로컬 = `dev`**.
+
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
-NEXT_PUBLIC_EVENT_SLUG=newyear-2026
+NEXT_PUBLIC_EVENT_SLUG=dev
 SUPABASE_SERVICE_ROLE_KEY=
 ADMIN_PASSWORD=
 ADMIN_SESSION_SECRET=

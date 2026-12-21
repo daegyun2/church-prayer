@@ -4,7 +4,8 @@ type Rule =
   | { type: 'bool' }
   | { type: 'enum'; values: readonly string[] }
   | { type: 'int'; min: number; max: number }
-  | { type: 'dateOrNull' };
+  | { type: 'dateOrNull' }
+  | { type: 'text'; max: number };
 
 export const SETTINGS_RULES: Record<string, Rule> = {
   prayer_open: { type: 'bool' },
@@ -23,6 +24,8 @@ export const SETTINGS_RULES: Record<string, Rule> = {
   prayer_repeat: { type: 'bool' },
   chat_max_len: { type: 'int', min: 10, max: 300 },
   retention_until: { type: 'dateOrNull' },
+  event_name: { type: 'text', max: 30 },
+  church_name: { type: 'text', max: 30 },
 };
 
 export const META_LIMITS = { title: 60, slogan: 80, closing_message: 300 } as const;
@@ -46,8 +49,16 @@ export function validateSettingsPatch(input: unknown): Record<string, unknown> |
       case 'dateOrNull':
         if (value !== null && (typeof value !== 'string' || Number.isNaN(new Date(value).getTime()))) return null;
         break;
+      case 'text':
+        if (typeof value !== 'string' || value.trim().length < 1 || value.trim().length > rule.max) return null;
+        break;
     }
-    out[key] = rule.type === 'dateOrNull' && value ? new Date(value as string).toISOString() : value;
+    out[key] =
+      rule.type === 'dateOrNull' && value
+        ? new Date(value as string).toISOString()
+        : rule.type === 'text'
+          ? (value as string).trim()
+          : value;
   }
   return out;
 }

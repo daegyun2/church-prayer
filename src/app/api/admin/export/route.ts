@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { NextRequest } from 'next/server';
 import { requireAdmin } from '@/lib/adminAuth';
 import { ItemFilters, parseFilters } from '@/lib/admin/filters';
+import { DEFAULT_EVENT_NAME, churchName } from '@/lib/eventText';
 import { toSafeCsvCell } from '@/lib/security';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { currentEventId } from '@/lib/server/eventId';
@@ -61,7 +62,7 @@ export async function GET(request: NextRequest) {
   try {
     if (!supabaseAdmin) throw new RpcUnavailableError();
     const eventId = await currentEventId();
-    const { data: event } = await supabaseAdmin.from('events').select('title, year').eq('slug', currentEventSlug()).maybeSingle();
+    const { data: event } = await supabaseAdmin.from('events').select('title, year, settings').eq('slug', currentEventSlug()).maybeSingle();
     if (!eventId || !event) return jsonError('event_not_found', 404);
 
     const sheets: Sheet[] = [];
@@ -92,7 +93,8 @@ export async function GET(request: NextRequest) {
       kindLabel = '전체';
     }
 
-    const filename = `${event.year}_${event.title}_${kindLabel}.${format}`;
+    const names = { ...(event.settings as Record<string, unknown>) };
+    const filename = `${event.year}_${churchName(names)}_${String(names.event_name || DEFAULT_EVENT_NAME)}_${kindLabel}.${format}`;
     const body = format === 'csv' ? toCsv(sheets[0]) : await toXlsx(sheets);
     return new Response(body, {
       headers: {

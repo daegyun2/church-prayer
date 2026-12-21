@@ -22,6 +22,8 @@ export interface EventSettings {
   prayer_max_len: number;
   chat_max_len: number;
   retention_until: string | null;
+  event_name: string; // 예: 송구영신예배
+  church_name: string; // 예: 첨단겨자씨교회 (개인정보 수집 주체)
 }
 
 export interface EventRow {

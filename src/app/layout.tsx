@@ -3,7 +3,7 @@ import { notoSerifKr, pretendard } from './fonts';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '복음의 빛, 기도의 빛',
+  title: '복음의 빛, 기도의 빛 · 첨단겨자씨교회',
   description: '송구영신예배 실시간 기도·소통',
 };
 

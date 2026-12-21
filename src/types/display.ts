@@ -19,6 +19,8 @@ export interface DisplayState {
   year: number;
   slogan: string;
   closing_message: string;
+  event_name: string;
+  church_name: string;
   settings: DisplaySettings;
   prayer_cursor: number;
   chat_cursor: number;

@@ -142,7 +142,7 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
           <div className="flex min-w-0 items-center gap-2">
             <LogoMark size={26} className="shrink-0 text-accent" />
             <span className="truncate text-[17px] font-bold text-ink">
-              {event ? `${event.year} ${event.title}` : '관리자'}
+              {event ? `${event.settings.church_name} · ${event.year} ${event.settings.event_name}` : '관리자'}
             </span>
             <span
               className={`ml-1 h-2.5 w-2.5 shrink-0 rounded-full ${realtimeOk ? 'bg-accent' : 'bg-amber-500'}`}

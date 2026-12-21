@@ -23,7 +23,7 @@ export function SettingsPanel({
   return (
     <div className="flex flex-col gap-4">
       <ExportPanel />
-      <MetaForm event={event} onMeta={onMeta} busy={busy} />
+      <MetaForm event={event} onMeta={onMeta} onPatch={onPatch} busy={busy} />
       <Panel title="송출 세부 설정">
         <div className="grid gap-4 md:grid-cols-2">
           <OnOff
@@ -48,7 +48,19 @@ export function SettingsPanel({
   );
 }
 
-function MetaForm({ event, onMeta, busy }: { event: AdminEvent; onMeta: (m: Partial<AdminEvent>) => Promise<void>; busy: boolean }) {
+function MetaForm({
+  event,
+  onMeta,
+  onPatch,
+  busy,
+}: {
+  event: AdminEvent;
+  onMeta: (m: Partial<AdminEvent>) => Promise<void>;
+  onPatch: (patch: Partial<EventSettings>) => void | Promise<void>;
+  busy: boolean;
+}) {
+  const [churchName, setChurchName] = useState(event.settings.church_name);
+  const [eventName, setEventName] = useState(event.settings.event_name);
   const [title, setTitle] = useState(event.title);
   const [year, setYear] = useState(String(event.year));
   const [slogan, setSlogan] = useState(event.slogan);
@@ -59,7 +71,9 @@ function MetaForm({ event, onMeta, busy }: { event: AdminEvent; onMeta: (m: Part
     setYear(String(event.year));
     setSlogan(event.slogan);
     setClosing(event.closing_message);
-  }, [event.title, event.year, event.slogan, event.closing_message]);
+    setChurchName(event.settings.church_name);
+    setEventName(event.settings.event_name);
+  }, [event.title, event.year, event.slogan, event.closing_message, event.settings.church_name, event.settings.event_name]);
 
   return (
     <Panel title="행사 문구">
@@ -67,27 +81,42 @@ function MetaForm({ event, onMeta, busy }: { event: AdminEvent; onMeta: (m: Part
         className="grid gap-3 md:grid-cols-2"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (churchName.trim() !== event.settings.church_name || eventName.trim() !== event.settings.event_name) {
+            if (!churchName.trim() || !eventName.trim()) return;
+            await onPatch({ church_name: churchName.trim(), event_name: eventName.trim() });
+          }
           await onMeta({ title, year: Number(year), slogan, closing_message: closing });
           setSaved(true);
           setTimeout(() => setSaved(false), 2000);
         }}
       >
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
-          행사명
-          <input className={input} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
+          교회 이름 (개인정보 수집 주체)
+          <input className={input} value={churchName} maxLength={30} required onChange={(e) => setChurchName(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          예배 이름
+          <input className={input} value={eventName} maxLength={30} required onChange={(e) => setEventName(e.target.value)} placeholder="송구영신예배" />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
+          큰 제목
+          <input className={input} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} placeholder="복음의 빛, 기도의 빛" />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
           연도
           <input className={input} type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
-          표어 (큰 제목)
+          교회 표어 (큰 제목 아래 한 줄)
           <input className={input} value={slogan} maxLength={80} onChange={(e) => setSlogan(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
           마무리 메시지 (마무리 모드)
           <textarea className="min-h-[96px] rounded-ui border border-field-line bg-white p-3 text-[16px]" value={closing} maxLength={300} onChange={(e) => setClosing(e.target.value)} />
         </label>
+        <p className="text-[14px] text-ink-sub md:col-span-2">
+          화면 맨 위 작은 줄: &quot;{churchName || '교회 이름'} · {year} {eventName || '예배 이름'}&quot; / 탭 제목: &quot;{title} · {churchName}&quot;
+        </p>
         <div className="flex items-center gap-3">
           <Btn variant="primary" type="submit" disabled={busy}>
             저장

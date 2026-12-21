@@ -23,7 +23,8 @@ AS $$
     "prayer_speed": 40, "chat_speed": 60,
     "prayer_repeat": true,
     "prayer_max_len": 500, "chat_max_len": 100,
-    "retention_until": null
+    "retention_until": null,
+    "event_name": "송구영신예배", "church_name": "첨단겨자씨교회"
   }'::jsonb
 $$;
 
@@ -574,6 +575,8 @@ BEGIN
     'title', v_event.title,
     'year', v_event.year,
     'slogan', v_event.slogan,
+    'event_name', v_settings->>'event_name',
+    'church_name', v_settings->>'church_name',
     'prayer_open', COALESCE((v_settings->>'prayer_open')::BOOLEAN, false),
     'chat_open', COALESCE((v_settings->>'chat_open')::BOOLEAN, false),
     'prayer_max_len', (v_settings->>'prayer_max_len')::INTEGER,
@@ -1032,6 +1035,8 @@ BEGIN
     'year', v_event.year,
     'slogan', v_event.slogan,
     'closing_message', v_event.closing_message,
+    'event_name', v_settings->>'event_name',
+    'church_name', v_settings->>'church_name',
     'settings', jsonb_build_object(
       'display_mode', v_settings->'display_mode',
       'prayer_playing', v_settings->'prayer_playing',
@@ -1131,9 +1136,15 @@ END $$;
 -- 8. 시드: 행사 1개 (slug는 NEXT_PUBLIC_EVENT_SLUG와 같아야 함)
 -- ---------------------------------------------------------------------
 INSERT INTO public.events (slug, title, year, slogan, closing_message)
-VALUES ('newyear-2026', '송구영신예배', 2026, '복음의 빛, 기도의 빛', '함께 기도해 주셔서 감사합니다. 새해에도 주님의 은혜가 가득하시길 축복합니다.')
+VALUES ('newyear-2026', '복음의 빛, 기도의 빛', 2026, '[올해 교회 표어]', '함께 기도해 주셔서 감사합니다. 새해에도 주님의 은혜가 가득하시길 축복합니다.')
+ON CONFLICT (slug) DO NOTHING;
+
+-- 개발·테스트 전용 행사 (로컬 개발, Vercel Preview, 자동 검증). 실제 행사 데이터와 섞이지 않게 분리
+INSERT INTO public.events (slug, title, year, slogan, closing_message, settings)
+VALUES ('dev', '복음의 빛, 기도의 빛', 2026, '[올해 교회 표어]', '함께 기도해 주셔서 감사합니다. (개발용 행사)',
+        public.default_event_settings() || '{"prayer_open": true, "chat_open": true, "event_name": "송구영신예배 (개발)"}'::jsonb)
 ON CONFLICT (slug) DO NOTHING;
 
 INSERT INTO public.display_state (event_id)
-SELECT id FROM public.events WHERE slug = 'newyear-2026'
+SELECT id FROM public.events WHERE slug IN ('newyear-2026', 'dev')
 ON CONFLICT (event_id) DO NOTHING;

@@ -13,6 +13,8 @@ export interface PublicEventInfo {
   title: string;
   year: number;
   slogan: string;
+  event_name: string;
+  church_name: string;
   prayer_open: boolean;
   chat_open: boolean;
   prayer_max_len: number;

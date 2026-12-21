@@ -12,14 +12,16 @@ export function ConsentGate({
   deviceId,
   title,
   slogan,
-  year,
+  caption,
+  churchName,
   initialName,
   onDone,
 }: {
   deviceId: string;
   title: string;
   slogan: string;
-  year?: number;
+  caption: string; // "{church_name} · {year} {event_name}"
+  churchName: string;
   initialName: string;
   onDone: (name: string) => void;
 }) {
@@ -59,11 +61,9 @@ export function ConsentGate({
     <main className="mx-auto flex min-h-dvh max-w-phone flex-col px-gutter pb-10 pt-12">
       <header className="text-center">
         <LogoMark size={44} className="mx-auto text-accent" />
-        <p className="mt-4 text-sub-lg font-semibold text-accent">
-          {year ? `${year} ` : ''}
-          {title || '송구영신예배'}
-        </p>
-        <h1 className="mt-2 font-serif text-title font-bold text-ink">{slogan || '복음의 빛, 기도의 빛'}</h1>
+        <p className="mt-4 text-sub-lg text-ink-sub">{caption}</p>
+        <h1 className="mt-2 font-serif text-title font-bold text-ink">{title}</h1>
+        {slogan && <p className="mt-2 text-label-lg font-semibold text-accent">{slogan}</p>}
         <p className="mt-3 text-body text-ink-sub">기도제목과 응원을 함께 나눠요</p>
       </header>
 
@@ -91,6 +91,9 @@ export function ConsentGate({
         </div>
 
         <div className="rounded-ui bg-paper-2 px-4 py-3">
+          <p className="pb-1 text-sub-lg text-ink-sub">
+            수집 주체: <b className="font-semibold text-ink">{churchName}</b>
+          </p>
           <label className="flex min-h-touch cursor-pointer items-center gap-3">
             <input
               type="checkbox"
