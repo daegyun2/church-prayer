@@ -43,6 +43,7 @@ export function SettingsPanel({
       <TreeSettings event={event} onPatch={onPatch} busy={busy} />
       <BannedWords />
       <BlockedUsers />
+      <MemberPinReset />
       <QrPanel />
       <RetentionPanel event={event} onPatch={onPatch} busy={busy} />
     </div>
@@ -266,6 +267,53 @@ function BlockedUsers() {
           ))}
         </ul>
       )}
+    </Panel>
+  );
+}
+
+/** 기도응답 기록(/my) 비밀번호 초기화: 본인 확인 후 새 임시 비밀번호를 정해 직접 알려 줌. 응답 기록은 볼 수 없음 */
+function MemberPinReset() {
+  const [phone, setPhone] = useState('');
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const valid = /^01\d{8,9}$/.test(phone.replace(/\D/g, '')) && /^\d{4}$/.test(pin);
+  return (
+    <Panel title="기도응답 기록 비밀번호 초기화">
+      <p className="mb-3 text-[15px] text-ink-sub">
+        비밀번호를 잊었거나 10번 넘게 틀려 잠긴 성도: <b>본인인지 확인한 뒤</b> 새 4자리 비밀번호를 정해 직접 알려 주세요. 응답 기록 내용은 담당자도 볼 수 없습니다.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-[14px] font-semibold">휴대폰 번호</span>
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="010-1234-5678" className="h-12 w-48 rounded-ui border border-field-line px-3 text-[17px]" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-[14px] font-semibold">새 비밀번호</span>
+          <input value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder="4자리" className="h-12 w-28 rounded-ui border border-field-line px-3 text-[17px]" />
+        </label>
+        <Btn
+          disabled={busy || !valid}
+          onClick={async () => {
+            if (!window.confirm(`${phone} 번호의 비밀번호를 ${pin}(으)로 바꿀까요?\n(그 번호로 로그인된 다른 휴대폰은 모두 로그아웃됩니다)`)) return;
+            setBusy(true);
+            setMsg(null);
+            try {
+              const r = await adminFetch<{ name?: string }>('/api/admin/member-reset', { body: { phone, pin } });
+              setMsg(`${r.name ?? ''} 님의 비밀번호를 바꿨습니다. 새 비밀번호를 직접 알려 주세요.`);
+              setPhone('');
+              setPin('');
+            } catch (e) {
+              setMsg(e instanceof AdminApiError && e.code === 'not_found' ? '등록되지 않은 번호입니다.' : '바꾸지 못했습니다. 번호와 비밀번호를 확인해 주세요.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          초기화
+        </Btn>
+      </div>
+      {msg && <p className="mt-2 text-[15px] font-semibold">{msg}</p>}
     </Panel>
   );
 }

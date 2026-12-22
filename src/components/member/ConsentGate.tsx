@@ -110,12 +110,16 @@ export function ConsentGate({
             </summary>
             <ul className="mt-1 list-disc space-y-1 pb-2 pl-5 text-sub-lg text-ink-sub">
               <li>모으는 항목: 이름, 기도제목, 채팅 내용, 보낸 시각</li>
-              <li>쓰는 곳: 예배 중 본당 화면 송출과 함께 기도하는 일</li>
+              <li>쓰는 곳: 예배 중 본당 화면 송출, 성도 화면 &apos;함께 기도하기&apos;, 한 해 동안 함께 기도하는 일</li>
               <li>
-                공개 범위: <b className="text-ink">공개를 고른 글만</b> 본당 화면에 보여요. 담당자만 보도록 고른 기도는
-                화면에 나오지 않아요.
+                공개 범위: <b className="text-ink">공개를 고른 글만</b> 본당 화면과 &apos;함께 기도하기&apos;에 보여요(익명을 고르면
+                이름 대신 &apos;익명&apos;). 담당자만 보도록 고른 기도는 어디에도 나오지 않아요.
               </li>
-              <li>보관: 교회가 정한 기간 동안 보관한 뒤 삭제해요.</li>
+              <li>보관: <b className="text-ink">2027년 12월 31일</b>까지 보관한 뒤 삭제해요.</li>
+              <li>
+                &apos;기도응답 기록&apos;(선택)을 쓰면 휴대폰 번호(암호화)와 직접 정한 4자리 비밀번호(복원 불가 방식)를 본인 확인에만
+                써요. 응답 기록은 <b className="text-ink">본인만</b> 볼 수 있어요.
+              </li>
               <li>동의하지 않으면 참여할 수 없어요.</li>
             </ul>
           </details>

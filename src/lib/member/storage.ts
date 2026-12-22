@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   myChats: `${prefix}my_chats`, // 내가 보낸 채팅 seq (내 메시지 강조용)
   myAmens: `${prefix}my_amens`, // 내가 '함께 기도합니다'를 누른 기도 (prayer_seq)
   myPrayers: `${prefix}my_prayers`, // 내가 보낸 기도 (내 기도 순서·기도카드 이미지용, 이 폰에만)
+  memberLinked: `${prefix}member_linked`, // 이 기기를 기도응답 기록 계정에 연결했는지
 } as const;
 
 export function readStorage(key: string): string | null {

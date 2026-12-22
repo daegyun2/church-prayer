@@ -90,6 +90,13 @@ function MyPrayersImpl({ deviceId, onSaveImage }: { deviceId: string; onSaveImag
           );
         })}
       </ul>
+      <a href="/my" className="mt-item flex min-h-touch items-center justify-between rounded-ui border border-line bg-white px-4 py-3">
+        <span>
+          <b className="block text-label-lg text-ink">2027년 기도응답 기록</b>
+          <span className="text-sub-lg text-ink-sub">한 해 동안 응답하신 일을 적어 두세요 (나만 보기)</span>
+        </span>
+        <span aria-hidden="true" className="text-label-lg font-bold text-accent">→</span>
+      </a>
       {prayers.length > 3 && (
         <button type="button" onClick={() => setShowAll((v) => !v)} className="mt-item h-touch w-full text-label font-bold text-accent">
           {showAll ? '접기' : `모두 보기 (${prayers.length}개)`}
