@@ -66,6 +66,7 @@
 | `/` | 성도용 모바일 화면 (QR 진입) | 없음 (기기 UUID) |
 | `/display` | 본당 LED 송출 화면 | `DISPLAY_KEY` (`/display?key=...` 최초 접속 시 HttpOnly 쿠키로 저장) |
 | `/admin` | 관리자 화면 (PC/태블릿/폰) | 관리자 비밀번호 + HttpOnly 세션 쿠키 |
+| `/my` | 기도응답 기록 (2027년 한 해, 2026-12-23 추가) | 휴대폰 번호 + 본인이 정한 4자리 PIN + HttpOnly 쿠키 (`cp_member`) |
 
 ### 데이터 흐름
 
@@ -150,8 +151,11 @@
 ### RLS
 
 - 모든 테이블 RLS ON, `anon`은 기본 전면 차단
-- **예외: `chat_feed` SELECT, `realtime_signals` SELECT만 anon 허용**
-- `touch_participant`만 anon EXECUTE 허용. 나머지 RPC는 `REVOKE ... FROM anon, authenticated`
+- **예외: `chat_feed` SELECT, `realtime_signals` SELECT, `prayer_cards` SELECT(2026-12-23)만 anon 허용**
+  - `prayer_cards`는 LED에 나가는 것과 같은 정보만: 승인된 **공개** 기도의 표시 이름(익명은 '익명')·내용·시각·공감 수. 비공개 기도는 행 자체가 없고, 숨기면 내용을 비운 '빠짐' 행만 남는다
+- anon EXECUTE: `touch_participant`, `amen_prayer`(공감, 기기당 1초 1번·분당 30번), `get_prayer_wall`(STABLE GET, 바뀐 카드+공감 수), `get_my_prayers`(STABLE GET, 내 기도 상태만·내용 없음). 나머지 RPC는 `REVOKE ... FROM anon, authenticated`
+- 공감은 `prayer_cards` 한 행만 갱신하고 `realtime_signals`를 건드리지 않는다. 커서는 잠금 없는 시퀀스 `card_rev_seq`(rev: 카드 변경, crev: 공감 수 변경)
+- 기도응답 기록 표(`member_*`, `prayer_answers`)는 RLS ON + anon·authenticated 권한 없음. `member_secrets`(번호 해시 pepper)는 service_role도 권한 없음. 응답 기록은 관리자 API에도 없다
 - **Realtime publication에는 아무 테이블도 넣지 않는다** (2026-12-22. Realtime이 DB 변경 기록을 읽는 부담 제거)
 
 ---
@@ -175,10 +179,13 @@
 ### 5-2. LED `/display` (16:9, 어두운 예배당)
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
-- 상단: 로고·행사명·표어 / 중앙 70%: 기도제목 / 오른쪽 30%: 채팅 / 하단: 기도제목·채팅 접수 건수
+- **2026-12-23 개편 (목사님 시안 `docs/design/pastor-main.png`, `pastor-live.png`, 디자인은 DESIGN.md 'LED' 절)**: 상단 제목 없음 / 왼쪽 기도 카드 / 가운데 기도의 나무 / 오른쪽 응원댓글 / 하단 QR + 건수
 - 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`(참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
-- 스크롤: 아래에서 위로. `requestAnimationFrame` + `transform: translateY`만 사용(`top`/`scrollTop` 금지). 속도·글자 크기는 settings 반영
+- **기도: 스크롤 대신 카드 4장씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). 한 화면에 들어가는 만큼만, 긴 글은 혼자 한 화면·글자 축소. 화면에 올린 순간 커서, 넘길 때 resume 보고
+- **응원댓글: 최신 위주** (`get_display_queue(..., p_tail)`, 최신 6개만 대기). 밀린 것은 건너뛴다(폰 채팅창에는 전부 남음)
+- **기도의 나무**: 승인된 기도 수(`counts.approved`) = 불빛 수. `tree_branch_every`(50)마다 가지 하나, `tree_full_at`(300) 이상이면 전체. 정적 SVG + 새 불빛만 짧은 연출. 미리보기 `?tree=N`
+- 기도 카드 공감 수: `useAmenCounts` 5초, `get_prayer_wall(p_with_cards=false)`
 - 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
 - 송출 위치 보고: 항목이 화면에 완전히 표시되면 `/api/display/cursor`로 보고 → 새로고침/재시작 시 커서 다음부터 이어서 송출
   - **이어서 송출 위치(2026-12-22 수정)**: 커서는 '끝까지 보인 순간' 올라가므로 화면에 떠 있는 4~5건이 이미 송출 완료로 처리된다.
@@ -286,6 +293,20 @@ CRON_SECRET=
 - Vercel Hobby 한도를 테스트로 소진하지 않도록 전송 비율은 현실적으로(1인당 기도 1~2건, 채팅 수 건)
 
 ---
+
+## 9-1. 2026-12-23 목사님 추가 기능 (A~G)
+
+| | 내용 | 파일 |
+|---|---|---|
+| A | LED 개편 (위 5-2) | `src/components/display/*`, 마이그레이션 `202612231000_led_redesign` |
+| B | 함께 기도하기 탭 + '함께 기도합니다'. 폰은 탭이 열려 있을 때만 `get_prayer_wall` 10초(그동안 채팅 폴링 멈춤). 관리자 `amen_enabled`로 즉시 끔 | `PrayerWall.tsx`, `usePrayerWall.ts`, `202612231200_amen`, `202612231300_prayer_wall_poll` |
+| C | 이름 선택 문구 `실명 / 익명` | `PrayerComposer.tsx` |
+| D | 나의 기도제목 순서: 보낸 기도는 폰 localStorage(`my_prayers`), 상태는 `get_my_prayers` 15초(끝나지 않은 기도가 있을 때만). 예상 = ⌈앞 N/4⌉ × 넘김 초 | `MyPrayers.tsx`, `202612231500_my_prayers` |
+| E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
+| F | `/my` 기도응답 기록: 번호 HMAC·PIN bcrypt, 5회 15분 잠금·누적 10회 관리자 초기화, 기기 UUID로 당일 기도 연결. 성도용이라 4자리 PIN 허용(관리자 PIN 금지와 별개, 사용자 결정 2026-12-23) | `src/app/my`, `src/app/api/member/*`, `202612231700_member` |
+| G | 부하 테스트 `WALL`·`AMENS`, OPERATIONS 6장 | `loadtest/member.js` |
+
+- 보관 기간은 **2027-12-31** (동의 문구). 그 전에는 행사 데이터를 지우지 않는다. 이후 `member_purge_all()`
 
 ## 10. 하지 말 것
 

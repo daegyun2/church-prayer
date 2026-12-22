@@ -25,6 +25,13 @@
 //   VERCEL_BYPASS      Preview 보호(Deployment Protection) 우회 토큰
 //   SEND               0이면 전송 없이 폴링만 (Vercel 호출 최소)
 //   PRAYER_PLAN        multi(기본) | 70
+//   WALL               '함께 기도하기' 탭을 여는 사람 비율 (기본 0.5). 0이면 끔
+//   AMENS              탭을 연 사람이 누르는 '함께 기도합니다' 최대 수 (기본 6)
+//
+// 2026-12-23 추가 요청 (실제 폰과 같은 경로·주기)
+//   함께 기도하기  : 탭을 연 동안 채팅 폴링 대신 GET /rpc/get_prayer_wall 10초 (처음 1번은 prayer_cards 최근 40장)
+//   공감          : POST /rpc/amen_prayer (Supabase 직접)
+//   내 기도 순서   : 기도를 보낸 사람만, 보내기 탭에 있을 때 GET /rpc/get_my_prayers 15초. 모두 송출·비공개·숨김이면 멈춤
 //
 // 자동 중단: 실패율 10% 이상 또는 5xx 200건 이상이면 30초 판정 후 중단 (abortOnFail)
 
@@ -43,6 +50,8 @@ const SCALE = Number(__ENV.TIME_SCALE || 1);
 const SEND = __ENV.SEND !== '0';
 const PROD_SLUG = 'newyear-2026';
 const PRAYER_PLAN = __ENV.PRAYER_PLAN === '70' ? '70' : 'multi';
+const WALL = Math.min(1, Math.max(0, Number(__ENV.WALL ?? 0.5)));
+const AMENS = Math.max(0, Number(__ENV.AMENS ?? 6));
 const PRAYER_GAP_SEC = 15; // 같은 기기 기도 간격 (서버 속도 제한 10초보다 넉넉히, 시간 축소와 무관한 실제 초)
 
 if (!BASE_URL || !SUPABASE_URL || !ANON) {
@@ -60,7 +69,7 @@ const dur = (sec) => `${Math.max(1, Math.round(sec))}s`;
 // 차단·오류 응답 분류: src = app(우리 API가 JSON으로 거절) | vercel(Vercel 방화벽·플랫폼) | supabase | other
 const BLOCK_SRCS = ['app', 'vercel', 'supabase', 'other'];
 const BLOCK_CODES = ['403', '429', '5xx'];
-const NAMES = ['page', 'consent', 'touch', 'feed_poll', 'feed_resync', 'submit_prayer', 'submit_chat'];
+const NAMES = ['page', 'consent', 'touch', 'feed_poll', 'feed_resync', 'submit_prayer', 'submit_chat', 'wall_first', 'wall_poll', 'amen', 'my_status'];
 const PHASES = ['ramp', 'burst', 'steady', 'down'];
 
 // 구간별 p95를 요약에 남기기 위한 느슨한 임계값(통과 여부와 무관, 지표 수집용)
@@ -100,6 +109,9 @@ export const options = {
     'http_req_duration{name:consent}': ['p(95)<2000'],
     'http_req_duration{name:submit_prayer}': ['p(95)<2000'],
     'http_req_duration{name:submit_chat}': ['p(95)<2000'],
+    'http_req_duration{name:wall_poll}': ['p(95)<800'],
+    'http_req_duration{name:amen}': ['p(95)<800'],
+    'http_req_duration{name:my_status}': ['p(95)<800'],
     submit_rejected: ['count<10'], // 속도 제한·마감 등으로 거절된 전송
   },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
@@ -136,6 +148,8 @@ function classify(res, name) {
 const prayersSentCount = new Counter('prayers_sent');
 const chatsSentCount = new Counter('chats_sent');
 const feedRows = new Trend('feed_rows_per_poll');
+const amensSent = new Counter('amens_sent');
+const amenRejected = new Counter('amen_rejected');
 
 const sbHeaders = { apikey: ANON, Authorization: `Bearer ${ANON}` };
 const apiHeaders = { 'Content-Type': 'application/json', Origin: BASE_URL };
@@ -169,6 +183,20 @@ let lastResync = 0;
 let prayerAts = []; // 기도 보낼 시각들(경과 초), 오름차순
 let prayerNo = 0;
 let chatAts = []; // 채팅 보낼 시각들(경과 초), 오름차순
+// 함께 기도하기 탭 (열려 있는 동안은 채팅 폴링 대신 카드 폴링 — 실제 폰과 같음)
+let wallFrom = Infinity;
+let wallTo = -Infinity;
+let wallLoaded = false;
+let lastWall = 0;
+let wallRev = 0;
+let wallCrev = 0;
+let wallCards = []; // prayer_seq
+let amensLeft = 0;
+const amened = new Set();
+// 내 기도 순서
+const mySeqs = [];
+let myDone = false;
+let lastMy = 0;
 
 function planSends() {
   // 첫 기도: 2~7분 사이, 앞쪽(2~4분)에 몰리도록 제곱 분포
@@ -192,6 +220,87 @@ function planSends() {
   // 7~20분: 가끔 — 40%가 1건
   if (Math.random() < 0.4) chats.push(uniform(T.burstEnd, T.steadyEnd));
   chatAts = chats.sort((a, b) => a - b);
+
+  // 함께 기도하기: WALL 비율만, 기도 몰림 뒤 아무 때나 3~8분 동안 열어 봄
+  if (Math.random() < WALL) {
+    wallFrom = uniform(T.rampEnd + 60 * SCALE, T.steadyEnd - 180 * SCALE);
+    wallTo = wallFrom + uniform(180, 480) * SCALE;
+    amensLeft = Math.floor(Math.random() * (AMENS + 1));
+  }
+}
+
+function wallPoll() {
+  lastWall = Date.now();
+  if (!wallLoaded) {
+    const res = http.get(
+      `${SUPABASE_URL}/rest/v1/prayer_cards?select=prayer_seq,ord,display_name,content,created_at,removed,amen_count,rev,crev&event_id=eq.${eventId}&removed=is.false&order=ord.desc&limit=40&apikey=${ANON}`,
+      { tags: tags('wall_first') }
+    );
+    classify(res, 'wall_first');
+    check(res, { 'wall_first 200': (r) => r.status === 200 });
+    if (res.status === 200) {
+      const rows = res.json();
+      wallLoaded = true;
+      for (const c of rows) {
+        wallRev = Math.max(wallRev, c.rev);
+        wallCrev = Math.max(wallCrev, c.crev);
+        wallCards.push(c.prayer_seq);
+      }
+    }
+    return;
+  }
+  const res = http.get(
+    `${SUPABASE_URL}/rest/v1/rpc/get_prayer_wall?p_event_id=${eventId}&p_rev=${wallRev}&p_crev=${wallCrev}&p_with_cards=true&p_with_counts=true&apikey=${ANON}`,
+    { tags: tags('wall_poll') }
+  );
+  classify(res, 'wall_poll');
+  check(res, { 'wall_poll 200': (r) => r.status === 200 });
+  if (res.status !== 200) return;
+  const j = res.json();
+  for (const c of j.cards || []) {
+    wallRev = Math.max(wallRev, c.rev);
+    if (!c.removed && wallCards.length < 200) wallCards.push(c.prayer_seq);
+  }
+  for (const c of j.counts || []) wallCrev = Math.max(wallCrev, c[3]);
+
+  // 공감: 아직 누르지 않은 카드 하나 (폴링 1번에 최대 1번)
+  if (amensLeft > 0 && wallCards.length && Math.random() < 0.6) {
+    const seq = wallCards[Math.floor(Math.random() * wallCards.length)];
+    if (!amened.has(seq)) {
+      amened.add(seq);
+      amensLeft -= 1;
+      const r = http.post(
+        `${SUPABASE_URL}/rest/v1/rpc/amen_prayer`,
+        JSON.stringify({ p_event_slug: SLUG, p_participant_id: deviceId(__VU), p_prayer_seq: seq }),
+        { headers: { ...sbHeaders, 'Content-Type': 'application/json' }, tags: tags('amen') }
+      );
+      classify(r, 'amen');
+      check(r, { 'amen 200': (x) => x.status === 200 });
+      let ok = false;
+      try {
+        ok = r.status === 200 && r.json('ok') === true;
+      } catch {
+        ok = false;
+      }
+      if (ok) amensSent.add(1);
+      else amenRejected.add(1);
+    }
+  }
+}
+
+function myStatusPoll(id) {
+  lastMy = Date.now();
+  const res = http.get(
+    `${SUPABASE_URL}/rest/v1/rpc/get_my_prayers?p_event_slug=${SLUG}&p_participant_id=${id}&apikey=${ANON}`,
+    { tags: tags('my_status') }
+  );
+  classify(res, 'my_status');
+  check(res, { 'my_status 200': (r) => r.status === 200 });
+  if (res.status !== 200) return;
+  const items = res.json('items') || [];
+  const states = new Map(items.map((i) => [i.seq, i.state]));
+  // 실제 앱처럼: 보낸 기도가 모두 끝난 상태(송출됨·비공개·숨김)면 더 묻지 않음 (새로 보내면 다시 시작)
+  myDone = mySeqs.every((s) => ['displayed', 'private', 'hidden'].includes(states.get(s)));
 }
 
 function tags(name) {
@@ -224,6 +333,17 @@ function submit(path, body, name) {
   }
   check(res, { [`${name} ok`]: () => ok });
   if (!ok) submitRejected.add(1, { name, status: String(res.status) });
+  if (ok && name === 'submit_prayer') {
+    try {
+      const seq = res.json('seq');
+      if (typeof seq === 'number') {
+        mySeqs.push(seq);
+        myDone = false;
+      }
+    } catch {
+      // 번호 없음
+    }
+  }
   return ok;
 }
 
@@ -248,9 +368,21 @@ export default function () {
   }
 
   const now = Date.now();
+  const tNow = elapsedSec();
+  const onWall = tNow >= wallFrom && tNow < wallTo;
+
+  if (onWall) {
+    // 함께 기도하기 탭: 채팅 폴링은 멈추고 카드 10초 ± 1초
+    if (now - lastWall > 10_000 + (Math.random() * 2000 - 1000)) wallPoll();
+  } else if (mySeqs.length && !myDone && now - lastMy > 15_000 + (Math.random() * 2000 - 1000)) {
+    // 보내기 탭: 내 기도 순서 15초 (채팅 폴링과 별개)
+    myStatusPoll(id);
+  }
 
   // 60초마다 최근 200개 전체 재조회 (숨김 반영), 그 외에는 새 글만
-  if (now - lastResync > 60_000) {
+  if (onWall) {
+    // 채팅 피드는 보내기 탭에 있을 때만
+  } else if (now - lastResync > 60_000) {
     const res = http.get(
       `${SUPABASE_URL}/rest/v1/chat_feed?select=feed_seq,chat_seq,display_name,content,created_at&event_id=eq.${eventId}&order=feed_seq.desc&limit=200`,
       { headers: sbHeaders, tags: tags('feed_resync') }
@@ -324,6 +456,7 @@ export function handleSummary(data) {
   lines.push(`부하 테스트 결과 (${stamp}) — 최대 ${VUS} VU, slug=${SLUG}, TIME_SCALE=${SCALE}`);
   lines.push(`전체 요청 ${count('http_reqs')}건, 실패율 ${((v('http_req_failed', 'rate') || 0) * 100).toFixed(2)}%`);
   lines.push(`기도 전송 성공 ${count('prayers_sent')}건, 채팅 전송 성공 ${count('chats_sent')}건, 거절 ${count('submit_rejected')}건`);
+  lines.push(`함께 기도합니다 성공 ${count('amens_sent')}건, 거절 ${count('amen_rejected')}건`);
   const statusCells = [];
   for (const src of BLOCK_SRCS) for (const code of BLOCK_CODES) {
     const c = count(`blocked_responses{src:${src},code:${code}}`);
