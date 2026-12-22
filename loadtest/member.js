@@ -5,7 +5,9 @@
 //
 // 시나리오 (시작 기준 경과 시간)
 //   0~2분   ramp   : 0 → VUS명 접속·동의
-//   2~7분   burst  : 약 70%가 기도제목 전송(앞쪽에 몰림), 채팅 시작
+//   2~7분   burst  : 기도제목 전송 몰림(앞쪽), 채팅 시작
+//                    PRAYER_PLAN=multi(기본): 전원이 1~3건 (1건 50%·2건 30%·3건 20%). 첫 건은 2~7분, 나머지는 7~20분에 15초 이상 간격
+//                    PRAYER_PLAN=70        : 약 70%가 1건 (600명 테스트 때 방식)
 //   7~20분  steady : 폴링 유지, 가끔 채팅
 //   20~25분 down   : 점점 종료
 //
@@ -22,6 +24,9 @@
 //   TIME_SCALE         시간 축소 비율 (기본 1). 예: 0.2 → 25분 시나리오를 5분으로 (사전 점검용)
 //   VERCEL_BYPASS      Preview 보호(Deployment Protection) 우회 토큰
 //   SEND               0이면 전송 없이 폴링만 (Vercel 호출 최소)
+//   PRAYER_PLAN        multi(기본) | 70
+//
+// 자동 중단: 실패율 10% 이상 또는 5xx 200건 이상이면 30초 판정 후 중단 (abortOnFail)
 
 import http from 'k6/http';
 import exec from 'k6/execution';
@@ -37,6 +42,8 @@ const VUS = Number(__ENV.VUS || 600);
 const SCALE = Number(__ENV.TIME_SCALE || 1);
 const SEND = __ENV.SEND !== '0';
 const PROD_SLUG = 'newyear-2026';
+const PRAYER_PLAN = __ENV.PRAYER_PLAN === '70' ? '70' : 'multi';
+const PRAYER_GAP_SEC = 15; // 같은 기기 기도 간격 (서버 속도 제한 10초보다 넉넉히, 시간 축소와 무관한 실제 초)
 
 if (!BASE_URL || !SUPABASE_URL || !ANON) {
   throw new Error('BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY 환경 변수가 필요합니다 (loadtest/README.md 참고)');
@@ -50,6 +57,9 @@ if (!(SCALE > 0 && SCALE <= 1)) throw new Error('TIME_SCALE은 0보다 크고 1 
 const T = { rampEnd: 120 * SCALE, burstEnd: 420 * SCALE, steadyEnd: 1200 * SCALE, end: 1500 * SCALE };
 const dur = (sec) => `${Math.max(1, Math.round(sec))}s`;
 
+// 차단·오류 응답 분류: src = app(우리 API가 JSON으로 거절) | vercel(Vercel 방화벽·플랫폼) | supabase | other
+const BLOCK_SRCS = ['app', 'vercel', 'supabase', 'other'];
+const BLOCK_CODES = ['403', '429', '5xx'];
 const NAMES = ['page', 'consent', 'touch', 'feed_poll', 'feed_resync', 'submit_prayer', 'submit_chat'];
 const PHASES = ['ramp', 'burst', 'steady', 'down'];
 
@@ -79,7 +89,12 @@ export const options = {
   },
   thresholds: {
     ...phaseThresholds, // 아래 실제 기준이 같은 키를 덮어쓴다
-    http_req_failed: ['rate<0.01'], // 오류율 1% 미만
+    ...Object.fromEntries(BLOCK_SRCS.flatMap((src) => BLOCK_CODES.map((code) => [`blocked_responses{src:${src},code:${code}}`, ['count>=0']]))),
+    http_req_failed: [
+      'rate<0.01', // 오류율 1% 미만 (합격 기준)
+      { threshold: 'rate<0.10', abortOnFail: true, delayAbortEval: '30s' }, // 10% 이상이면 중단
+    ],
+    resp_5xx: [{ threshold: 'count<200', abortOnFail: true, delayAbortEval: '30s' }], // 5xx가 계속되면 중단
     'http_req_duration{name:feed_poll}': ['p(95)<800'],
     'http_req_duration{name:touch}': ['p(95)<800'],
     'http_req_duration{name:consent}': ['p(95)<2000'],
@@ -91,6 +106,33 @@ export const options = {
 };
 
 const submitRejected = new Counter('submit_rejected');
+const blockedResponses = new Counter('blocked_responses');
+const resp5xx = new Counter('resp_5xx');
+let blockSamples = 0;
+
+/** 403·429·5xx 응답을 출처별로 집계 (IP 기준 차단인지, 서비스 한계인지 구분용) */
+function classify(res, name) {
+  const st = res.status;
+  if (st !== 403 && st !== 429 && st < 500) return;
+  const code = st >= 500 ? '5xx' : String(st);
+  if (st >= 500) resp5xx.add(1);
+  const url = res.url || '';
+  let src = 'other';
+  let appCode = '';
+  try {
+    appCode = res.json('code') || '';
+  } catch {
+    appCode = '';
+  }
+  if (url.startsWith(SUPABASE_URL)) src = 'supabase';
+  else if (appCode) src = 'app';
+  else if (res.headers['X-Vercel-Mitigated'] || res.headers['X-Vercel-Id'] || /vercel/i.test(res.headers['Server'] || '')) src = 'vercel';
+  blockedResponses.add(1, { src, code });
+  if (blockSamples < 8) {
+    blockSamples += 1;
+    console.warn(`[${name}] ${st} src=${src} code=${appCode} mitigated=${res.headers['X-Vercel-Mitigated'] || '-'} body=${String(res.body).slice(0, 120)}`);
+  }
+}
 const prayersSentCount = new Counter('prayers_sent');
 const chatsSentCount = new Counter('chats_sent');
 const feedRows = new Trend('feed_rows_per_poll');
@@ -124,12 +166,25 @@ let eventId = null;
 let lastFeedSeq = 0;
 let lastTouch = 0;
 let lastResync = 0;
-let prayerAt = null; // 기도 보낼 시각(경과 초). null이면 보내지 않음
+let prayerAts = []; // 기도 보낼 시각들(경과 초), 오름차순
+let prayerNo = 0;
 let chatAts = []; // 채팅 보낼 시각들(경과 초), 오름차순
 
 function planSends() {
-  // 약 70%가 2~7분 사이에 기도제목 1건. 앞쪽(2~4분)에 몰리도록 제곱 분포
-  prayerAt = Math.random() < 0.7 ? T.rampEnd + (T.burstEnd - T.rampEnd) * Math.random() ** 2 : null;
+  // 첫 기도: 2~7분 사이, 앞쪽(2~4분)에 몰리도록 제곱 분포
+  const first = T.rampEnd + (T.burstEnd - T.rampEnd) * Math.random() ** 2;
+  if (PRAYER_PLAN === '70') {
+    prayerAts = Math.random() < 0.7 ? [first] : [];
+  } else {
+    const r = Math.random();
+    const total = r < 0.5 ? 1 : r < 0.8 ? 2 : 3;
+    // 두 번째·세 번째: 7~20분에 흩어서, 서로·첫 건과 15초 이상 간격
+    const extra = [];
+    for (let i = 1; i < total; i++) extra.push(uniform(T.burstEnd, T.steadyEnd - PRAYER_GAP_SEC));
+    extra.sort((a, b) => a - b);
+    let prev = first;
+    prayerAts = [first, ...extra.map((t) => (prev = Math.max(t, prev + PRAYER_GAP_SEC)))];
+  }
   const chats = [];
   // 2~7분: 60%가 1건, 그중 30%는 1건 더
   if (Math.random() < 0.6) chats.push(uniform(T.rampEnd, T.burstEnd));
@@ -149,6 +204,7 @@ function touch(id) {
     JSON.stringify({ p_event_slug: SLUG, p_participant_id: id }),
     { headers: { ...sbHeaders, 'Content-Type': 'application/json' }, tags: tags('touch') }
   );
+  classify(res, 'touch');
   check(res, { 'touch 200': (r) => r.status === 200 });
   lastTouch = Date.now();
   if (res.status === 200) {
@@ -159,6 +215,7 @@ function touch(id) {
 
 function submit(path, body, name) {
   const res = http.post(`${BASE_URL}${path}`, JSON.stringify(body), { headers: apiHeaders, tags: tags(name) });
+  classify(res, name);
   let ok = false;
   try {
     ok = res.status === 200 && res.json('ok') === true;
@@ -179,7 +236,7 @@ export default function () {
     planSends();
     // 접속 순간이 한꺼번에 몰리지 않게 0~4초 분산
     sleep(Math.random() * 4);
-    http.get(`${BASE_URL}/`, { headers: apiHeaders, tags: tags('page') });
+    classify(http.get(`${BASE_URL}/`, { headers: apiHeaders, tags: tags('page') }), 'page');
     touch(null);
     if (SEND) submit('/api/public/consent', { participantId: id, name }, 'consent');
     touch(id);
@@ -198,6 +255,7 @@ export default function () {
       `${SUPABASE_URL}/rest/v1/chat_feed?select=feed_seq,chat_seq,display_name,content,created_at&event_id=eq.${eventId}&order=feed_seq.desc&limit=200`,
       { headers: sbHeaders, tags: tags('feed_resync') }
     );
+    classify(res, 'feed_resync');
     check(res, { 'resync 200': (r) => r.status === 200 });
     if (res.status === 200) {
       const rows = res.json();
@@ -209,6 +267,7 @@ export default function () {
       `${SUPABASE_URL}/rest/v1/chat_feed?select=feed_seq,chat_seq,display_name,content,created_at&event_id=eq.${eventId}&feed_seq=gt.${lastFeedSeq}&order=feed_seq.asc&limit=100`,
       { headers: sbHeaders, tags: tags('feed_poll') }
     );
+    classify(res, 'feed_poll');
     check(res, { 'feed 200': (r) => r.status === 200 });
     if (res.status === 200) {
       const rows = res.json();
@@ -223,14 +282,15 @@ export default function () {
   // 예정 시각이 된 전송 (한 틱에 1건만 — 같은 기기 속도 제한 2초/10초를 넘지 않게)
   if (SEND) {
     const t = elapsedSec();
-    if (prayerAt !== null && t >= prayerAt) {
-      prayerAt = null;
+    if (prayerAts.length && t >= prayerAts[0]) {
+      prayerAts.shift();
+      prayerNo += 1;
       const ok = submit(
         '/api/public/prayer',
         {
           participantId: id,
           name,
-          content: `부하 테스트 기도제목입니다. VU ${__VU}.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
+          content: `부하 테스트 기도제목입니다. VU ${__VU}, ${prayerNo}번째.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
           namePublic: Math.random() < 0.8,
           contentPublic: Math.random() < 0.9,
           clientRequestId: uuidv4(),
@@ -264,6 +324,15 @@ export function handleSummary(data) {
   lines.push(`부하 테스트 결과 (${stamp}) — 최대 ${VUS} VU, slug=${SLUG}, TIME_SCALE=${SCALE}`);
   lines.push(`전체 요청 ${count('http_reqs')}건, 실패율 ${((v('http_req_failed', 'rate') || 0) * 100).toFixed(2)}%`);
   lines.push(`기도 전송 성공 ${count('prayers_sent')}건, 채팅 전송 성공 ${count('chats_sent')}건, 거절 ${count('submit_rejected')}건`);
+  const statusCells = [];
+  for (const src of BLOCK_SRCS) for (const code of BLOCK_CODES) {
+    const c = count(`blocked_responses{src:${src},code:${code}}`);
+    if (c) statusCells.push(`${code}(${src}) ${c}건`);
+  }
+  lines.push(`상태 코드: ${statusCells.length ? statusCells.join(', ') : '403·429·5xx 0건'}`);
+  const mb = (n) => (n / 1024 / 1024).toFixed(1);
+  // k6는 받은 바이트를 요청 종류별로 나누지 않는다. Vercel 응답(첫 화면·전송)은 작아서 전체 ≈ Supabase Egress 상한으로 본다
+  lines.push(`받은 데이터: 전체 ${mb(count('data_received'))}MB (대부분 Supabase 폴링·heartbeat → Supabase Egress 추정 상한)`);
   lines.push('');
   lines.push('| 요청 | 건수 | p95 | p99 | 최대 |');
   lines.push('|---|---|---|---|---|');
@@ -289,7 +358,7 @@ export function handleSummary(data) {
   lines.push(`가장 느린 구간(5건 이상, p95 기준): ${slowest.key} ${ms(slowest.p95)}`);
   lines.push('');
   const failed = Object.entries(data.metrics)
-    .filter(([, x]) => x.thresholds && !Object.keys(x.thresholds).some((t) => t === 'p(95)<600000' || t === 'count>=0'))
+    .filter(([k, x]) => x.thresholds && k !== 'resp_5xx' && !Object.keys(x.thresholds).some((t) => t === 'p(95)<600000' || t === 'count>=0'))
     .map(([k, x]) => `${k} ${Object.values(x.thresholds).every((t) => t.ok) ? '통과' : '실패'}`);
   lines.push(`합격 기준: ${failed.join(' / ')}`);
 

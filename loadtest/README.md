@@ -87,3 +87,24 @@ k6 run -e ALLOW_PROD=1 -e EVENT_SLUG=newyear-2026 `
 
 `loadtest/cleanup.sql`의 1) 미리보기로 건수를 확인하고 2) 삭제를 실행한다. 부하 테스트 참가자(기기 UUID `00000000-0000-4000-9000-…`)와 그 글만 지운다.
 Preview 관리자 화면에서 LED 모드·설정을 원래대로 돌려 둔다.
+
+## 가혹 조건 (stress.js · abuse.mjs)
+
+1,000명 기준으로 모든 기기가 같은 순간에 요청한다. `START_AT`(epoch ms)에 맞춰 동시에 시작하므로 30초쯤 뒤로 잡는다.
+
+```bash
+START=$(( $(date +%s) * 1000 + 30000 ))
+k6 run -e ALLOW_PROD=1 -e EVENT_SLUG=newyear-2026 -e EVENT_ID=<행사 uuid> -e START_AT=$START \
+  -e BASE_URL=... -e SUPABASE_URL=... -e SUPABASE_ANON_KEY=... -e TEST=spike loadtest/stress.js
+```
+
+| TEST | 내용 | 기준 |
+|---|---|---|
+| `spike` | 1,000대가 1초 안에 채팅 폴링 + heartbeat | 실패 <1%, 최대 <3초 |
+| `reconnect` | 1,000대 동시 첫 화면 + 최근 200개 + heartbeat | 실패 <1%, 전체 10초 이내 |
+| `submit` | 1,000대가 10초 안에 기도 1건씩 | 실패 <1%, p95 <3초 (중복 저장은 SQL로 확인) |
+| `dup` | 같은 요청 ID로 동시에 3번 × 20대 (기기 2001~) | 기기당 1건만 저장 (SQL로 확인) |
+
+도배·악용(5)과 관리자 동시 승인(6): `node loadtest/abuse.mjs https://<배포 주소> all` (`.env.local`의 `ADMIN_PASSWORD`·`DISPLAY_KEY`가 배포와 같아야 함, 기기 3001~)
+
+결과는 `docs/LOADTEST_RESULT.md`.
