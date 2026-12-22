@@ -22,9 +22,9 @@
 | 항목 | 결정 |
 |---|---|
 | 스택 | Next.js 15 App Router + React 19 + TypeScript + Tailwind 3 + Supabase(Postgres) + Vercel |
-| 요금제 | Supabase **Free**, Vercel **Hobby**로 시작. 부하 테스트 실패 시에만 Supabase Pro($25)로 올림. **코드는 플랜과 무관하게 동일해야 함** |
+| 요금제 | Supabase **Pro + Compute Micro(1GB)** (2026-12-22 전환: Free(Nano)는 1,000명 테스트 11분째 전체 응답 정지), Vercel **Hobby**. **코드는 플랜과 무관하게 동일해야 함** |
 | 성도 폰의 채팅 수신 | **Supabase REST 직접 폴링 (4초, 화면 숨김 시 중단)**. 폰은 Supabase Realtime에 **절대 연결하지 않는다** |
-| LED / 관리자 수신 | Supabase Realtime(`realtime_signals` 신호) + 5초 백업 폴링. 연결 수 5개 이하 |
+| LED / 관리자 수신 | **`realtime_signals` 버전을 Supabase REST로 직접 폴링** (2026-12-22 변경, Realtime 사용 안 함). 행사 중(접수 중 또는 접속 안내가 아닌 모드)+창 보임 1초 / 행사 아님(접수 마감+접속 안내) 15초 / 창 숨김 10초, 다시 보이면 즉시 1회 |
 | 기도제목 송출 방식 기본값 | **관리자 승인 후 송출** (관리자 화면에서 자동 송출로 전환 가능) |
 | 채팅 송출 방식 기본값 | **자동 송출** + 금칙어 필터 (관리자 화면에서 승인 모드로 전환 가능) |
 | 승인 모드 송출 순서 | **승인한 순서** (`approved_seq`) |
@@ -75,10 +75,10 @@
   ├─ 채팅 피드 폴링(4초) ───► Supabase REST 직접: chat_feed (anon SELECT만 허용)
   └─ heartbeat(30초) ───────► Supabase RPC 직접: touch_participant (anon EXECUTE, SECURITY DEFINER)
 
-[LED /display]  ◄── Realtime: realtime_signals ── DB 트리거
+[LED /display]  ── 폴링(1초/15초): Supabase REST realtime_signals ◄── DB 트리거로 version 증가
   └─ 신호 수신 시 /api/display/queue 조회, 송출 위치를 /api/display/cursor로 보고
 
-[관리자 /admin] ◄── Realtime: realtime_signals
+[관리자 /admin] ── 폴링(1초/15초): Supabase REST realtime_signals
   └─ /api/admin/* (조회·승인·숨김·삭제·차단·설정·엑셀)
 ```
 
@@ -139,16 +139,20 @@
   - 금칙어/개인정보 패턴 → `flagged=true`, `flag_reasons` 기록
   - moderation이 `auto`이고 flagged가 아니면 바로 `approved` + `approved_seq` 부여, 아니면 `pending`
 - `submit_chat(...)`: 위와 같은 패턴. 길이 1~`chat_max_len`, 속도 제한(예: 2초 1건 + 분당 20건), auto이면 `visible`, flagged이면 `pending`
-- `touch_participant(p_event_slug, p_participant_id)`: `last_seen_at` 갱신. **마지막 갱신이 20초 이내면 UPDATE 생략**(쓰기 부하 감소). anon EXECUTE 허용
+- `touch_participant(p_event_slug, p_participant_id)`: `last_seen_at` 갱신. **마지막 갱신이 60초 이내면 UPDATE 생략**(쓰기 부하 감소, 2026-12-22: 20초 → 60초). anon EXECUTE 허용.
+  `registered`(이 기기가 서버에 동의한 참가자로 있는지)를 함께 반환 → `false`면 폰이 동의 화면을 다시 띄운다(이름은 미리 채움, 보관 중인 글은 동의 후 자동 전송)
 - `approve_items`, `hide_items`, `delete_items`(soft delete), `block_participant`, `set_display_cursor`, `update_event_settings` — service_role 전용
-- `get_stats(p_event_slug)`: 현재 접속(최근 60초 last_seen), 누적 참여, 기도 접수/작성 인원, 채팅 접수/참여 인원, 송출 완료/대기 건수
+  - `approve_items(..., p_from)`: `'pending'`(승인)은 대기 중인 글만, `'hidden'`(다시 보이기)은 숨긴 글만 바꾼다. 관리자 여러 명이 동시에 승인·숨김해도 이중 승인이나 방금 숨긴 글의 부활이 없다 (2026-12-22)
+  - `submit_*`: 참가자 행 잠금 직후 `client_request_id`를 다시 확인 → 동시에 온 같은 요청은 '중복(성공)'
+  - `set_display_cursor` / `set_display_resume`: 위치가 그대로면 행을 잠그지 않고 바로 반환
+- `get_stats(p_event_slug)`: 현재 접속(최근 **120초** last_seen, 2026-12-22 변경), 누적 참여, 기도 접수/작성 인원, 채팅 접수/참여 인원, 송출 완료/대기 건수. **10초 캐시**(`stats_cache`)
 
 ### RLS
 
 - 모든 테이블 RLS ON, `anon`은 기본 전면 차단
 - **예외: `chat_feed` SELECT, `realtime_signals` SELECT만 anon 허용**
 - `touch_participant`만 anon EXECUTE 허용. 나머지 RPC는 `REVOKE ... FROM anon, authenticated`
-- Realtime publication에는 `realtime_signals`만 추가
+- **Realtime publication에는 아무 테이블도 넣지 않는다** (2026-12-22. Realtime이 DB 변경 기록을 읽는 부담 제거)
 
 ---
 
@@ -187,7 +191,7 @@
 ### 5-3. 관리자 `/admin` (반응형)
 
 - 로그인: **비밀번호(`ADMIN_PASSWORD`, 8자 이상)**. 4자리 PIN 사용 금지(비공개 기도 데이터 보호). church-cafe의 세션 쿠키 + 5회 실패 시 5분 차단 로직 재사용
-- 현황: 현재 접속, 누적 참여, 기도 접수, 채팅 접수, 송출 완료/대기 (`get_stats`, 5초 갱신)
+- 현황: 현재 접속, 누적 참여, 기도 접수, 채팅 접수, 송출 완료/대기 (`get_stats`, 5초 갱신, 서버 10초 캐시)
 - **승인 대기열**: 큰 승인/숨김 버튼, 여러 개 선택해서 일괄 승인, flagged 항목은 사유 강조
 - 목록: 기도제목/채팅 탭, 이름·내용 키워드 검색, 날짜·시간 범위, 공개 여부, 상태(대기/승인/송출완료/숨김), 정렬(접수순/가나다순)
 - 송출 제어: 기도/채팅 접수 시작·마감, 송출 재생·일시정지, 글자 크기, 속도, 반복, 채팅창 표시/숨김, **LED 모드 4개 전환 버튼**
@@ -228,7 +232,7 @@
 | `src/lib/qrcode.ts` | 접속 안내 QR | 그대로 |
 | `next.config.ts` | 보안 헤더·CSP | 그대로 |
 | `vercel.json` + `/api/keep-alive` | Supabase 일시정지 방지 | 그대로 |
-| `supabase/schema.sql`의 `realtime_signals` 패턴 | LED/관리자 실시간 신호 | 테이블 이름만 변경 |
+| `supabase/schema.sql`의 `realtime_signals` 패턴 | LED/관리자 변경 신호 | 테이블 이름만 변경. Realtime 대신 폴링 (2026-12-22) |
 
 카페 전용 코드(주문, 메뉴, 푸시 알림, 치이카와 등)는 가져오지 않는다.
 
@@ -285,7 +289,8 @@ CRON_SECRET=
 
 ## 10. 하지 말 것
 
-- 폰에서 Supabase Realtime 구독 / Presence 사용
+- 폰에서 Supabase Realtime 구독 / Presence 사용 (LED·관리자도 2026-12-22부터 Realtime 사용 안 함)
+- 폰·LED·관리자의 Supabase 조회(GET)에 `apikey` 헤더 붙이기 → 매번 CORS 사전 확인(OPTIONS)이 생겨 요청이 2배가 된다. 키는 주소의 `apikey=`로
 - 폰의 반복 요청(폴링·heartbeat)을 Vercel API로 보내기
 - IP 기반 속도 제한
 - 행사 생성·복제·이전 행사 조회 UI (향후 확장 범위)

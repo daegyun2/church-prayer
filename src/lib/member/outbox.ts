@@ -3,6 +3,7 @@
 // 미전송함(outbox): 전송 전에 먼저 localStorage에 저장 → 성공하면 삭제.
 // 네트워크 끊김·서버 오류·속도 제한이면 남겨 두었다가 online 이벤트와 10초 주기로 재전송한다.
 // 재전송 때도 같은 clientRequestId를 쓰므로 서버에서 중복 저장되지 않는다.
+// '동의 없음'(서버에서 참가자가 지워짐)이면 버리지 않고 보관 → 다시 동의하면 resumeAfterConsent()로 바로 보낸다.
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { STORAGE_KEYS, readStorage, writeStorage } from '@/lib/member/storage';
@@ -16,17 +17,19 @@ export interface OutboxItem {
   createdAt: number;
   attempts: number;
   nextAt: number;
+  waitConsent?: boolean; // 동의를 다시 받을 때까지 보류
 }
 
 export type SendOutcome =
   | { type: 'ok'; status?: string; seq?: number; duplicate: boolean }
-  | { type: 'retry'; retryAfter?: number; reason: 'network' | 'server' | 'rate_limited' }
+  | { type: 'retry'; retryAfter?: number; reason: 'network' | 'server' | 'rate_limited' | 'consent' }
   | { type: 'fail'; code: string; retryAfter?: number; maxLen?: number };
 
 type ResultListener = (item: OutboxItem, outcome: SendOutcome, background: boolean) => void;
 
 const MAX_ITEMS = 50;
 const RETRY_INTERVAL_MS = 10_000;
+const CONSENT_HOLD_MS = 60 * 60_000; // 동의 대기 중에는 반복 전송하지 않음 (resumeAfterConsent가 깨움)
 
 let items: OutboxItem[] = [];
 let loaded = false;
@@ -93,6 +96,7 @@ async function postItem(item: OutboxItem): Promise<SendOutcome> {
     const code = typeof data.code === 'string' ? data.code : 'server_error';
     const retryAfter = typeof data.retryAfter === 'number' ? data.retryAfter : undefined;
     if (res.status === 429 || code === 'rate_limited') return { type: 'retry', retryAfter, reason: 'rate_limited' };
+    if (code === 'no_consent') return { type: 'retry', reason: 'consent' };
     if (res.status >= 500) return { type: 'retry', reason: 'server' };
     return {
       type: 'fail',
@@ -112,7 +116,9 @@ async function sendAndSettle(item: OutboxItem, background: boolean): Promise<Sen
   inFlight.add(item.id);
   try {
     const outcome = await postItem(item);
-    if (outcome.type === 'retry') {
+    if (outcome.type === 'retry' && outcome.reason === 'consent') {
+      upsert({ ...item, attempts: item.attempts + 1, nextAt: Date.now() + CONSENT_HOLD_MS, waitConsent: true });
+    } else if (outcome.type === 'retry') {
       const delay = Math.max(RETRY_INTERVAL_MS, (outcome.retryAfter ?? 0) * 1000);
       upsert({ ...item, attempts: item.attempts + 1, nextAt: Date.now() + delay });
     } else {
@@ -148,6 +154,19 @@ export async function flushOutbox(): Promise<void> {
   } finally {
     flushing = false;
   }
+}
+
+/** 다시 동의한 뒤: 동의 대기로 보류한 글을 바로 보낸다 */
+export async function resumeAfterConsent(): Promise<void> {
+  load();
+  let changed = false;
+  items = items.map((i) => {
+    if (!i.waitConsent) return i;
+    changed = true;
+    return { ...i, waitConsent: false, nextAt: Date.now() };
+  });
+  if (changed) persist();
+  await flushOutbox();
 }
 
 function subscribe(listener: () => void) {

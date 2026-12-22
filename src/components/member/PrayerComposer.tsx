@@ -21,7 +21,7 @@ interface SentState {
   nameChoice: NameChoice;
   contentChoice: ContentChoice;
   autoApproved: boolean;
-  queuedReason?: 'network' | 'server' | 'rate_limited';
+  queuedReason?: 'network' | 'server' | 'rate_limited' | 'consent';
 }
 
 function previewText(name: string, nameChoice: NameChoice, contentChoice: ContentChoice): string {

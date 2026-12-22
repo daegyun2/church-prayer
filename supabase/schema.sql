@@ -146,6 +146,16 @@ INSERT INTO public.realtime_signals (id, version)
 VALUES ('prayers', 1), ('chats', 1), ('settings', 1)
 ON CONFLICT (id) DO NOTHING;
 
+-- 현황 10초 캐시 (get_stats 전용, service_role만 접근)
+CREATE TABLE IF NOT EXISTS public.stats_cache (
+  event_id UUID PRIMARY KEY REFERENCES public.events(id) ON DELETE CASCADE,
+  data JSONB NOT NULL,
+  computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE public.stats_cache ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.stats_cache FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.stats_cache TO service_role;
+
 -- 승인 순서 전역 시퀀스 (승인 시점 / 자동 모드는 INSERT 시점에 부여)
 CREATE SEQUENCE IF NOT EXISTS public.approval_seq;
 
@@ -390,6 +400,11 @@ BEGIN
   IF NOT FOUND OR v_participant.consented_at IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'no_consent');
   END IF;
+  -- 같은 요청 ID가 동시에 들어오면 앞 요청이 잠금을 풀 때 이미 저장되어 있다 → 속도 제한보다 먼저 '중복(성공)'으로 응답 (가혹 4, 2026-12-22)
+  SELECT * INTO v_existing FROM public.prayers WHERE client_request_id = p_client_request_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
   IF v_participant.is_blocked THEN
     RETURN jsonb_build_object('ok', false, 'code', 'blocked');
   END IF;
@@ -490,6 +505,11 @@ BEGIN
   IF NOT FOUND OR v_participant.consented_at IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'no_consent');
   END IF;
+  -- 같은 요청 ID가 동시에 들어오면 앞 요청이 잠금을 풀 때 이미 저장되어 있다 → 속도 제한보다 먼저 '중복(성공)'으로 응답 (가혹 4, 2026-12-22)
+  SELECT * INTO v_existing FROM public.chats WHERE client_request_id = p_client_request_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate', 'seq', v_existing.seq, 'status', v_existing.status);
+  END IF;
   IF v_participant.is_blocked THEN
     RETURN jsonb_build_object('ok', false, 'code', 'blocked');
   END IF;
@@ -557,19 +577,25 @@ AS $$
 DECLARE
   v_event public.events%ROWTYPE;
   v_settings JSONB;
+  v_registered BOOLEAN := NULL;
 BEGIN
   SELECT * INTO v_event FROM public.events WHERE slug = p_event_slug;
   IF NOT FOUND THEN
     RETURN NULL;
   END IF;
 
-  -- 기존 참가자만 갱신, 20초 이내 재호출은 UPDATE 생략
+  -- 기존 참가자만 갱신, 60초 이내 재호출은 UPDATE 생략 (2026-12-22: 20초 → 60초, 현재 접속 기준은 120초)
+  -- registered: 이 기기가 서버에 동의한 참가자로 있는지. 폰에 동의 기록만 남고 서버에서 지워졌으면 false → 앱이 동의 화면을 다시 띄움
   IF p_participant_id IS NOT NULL THEN
     UPDATE public.participants
     SET last_seen_at = NOW()
     WHERE event_id = v_event.id
       AND id = p_participant_id
-      AND last_seen_at < NOW() - INTERVAL '20 seconds';
+      AND last_seen_at < NOW() - INTERVAL '60 seconds';
+    v_registered := FOUND OR EXISTS (
+      SELECT 1 FROM public.participants
+      WHERE event_id = v_event.id AND id = p_participant_id AND consented_at IS NOT NULL
+    );
   END IF;
 
   v_settings := public.default_event_settings() || v_event.settings;
@@ -583,7 +609,8 @@ BEGIN
     'prayer_open', COALESCE((v_settings->>'prayer_open')::BOOLEAN, false),
     'chat_open', COALESCE((v_settings->>'chat_open')::BOOLEAN, false),
     'prayer_max_len', (v_settings->>'prayer_max_len')::INTEGER,
-    'chat_max_len', (v_settings->>'chat_max_len')::INTEGER
+    'chat_max_len', (v_settings->>'chat_max_len')::INTEGER,
+    'registered', v_registered
   );
 END;
 $$;
@@ -593,7 +620,8 @@ $$;
 -- ---------------------------------------------------------------------
 
 -- 승인: 넘겨받은 항목을 접수 순서대로 승인 순번 부여 (이미 송출된 항목은 순번 유지)
-CREATE OR REPLACE FUNCTION public.approve_items(p_event_slug TEXT, p_kind TEXT, p_seqs BIGINT[])
+DROP FUNCTION IF EXISTS public.approve_items(TEXT, TEXT, BIGINT[]);
+CREATE OR REPLACE FUNCTION public.approve_items(p_event_slug TEXT, p_kind TEXT, p_seqs BIGINT[], p_from TEXT DEFAULT 'pending')
 RETURNS INTEGER
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -605,13 +633,18 @@ DECLARE
   v_seq BIGINT;
   v_count INTEGER := 0;
 BEGIN
+  -- p_from: 'pending'(승인 대기 → 승인) | 'hidden'(숨긴 글 → 다시 보이기)
+  -- 승인은 대기 중인 글만 바꾼다. 다른 관리자가 방금 숨긴 글을 승인 버튼이 되살리지 않게 (가혹 6, 2026-12-22)
+  IF p_from NOT IN ('pending', 'hidden') THEN
+    RAISE EXCEPTION 'invalid from: %', p_from;
+  END IF;
   SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
   IF v_event_id IS NULL THEN RETURN 0; END IF;
 
   IF p_kind = 'prayer' THEN
     FOR v_seq IN
       SELECT seq FROM public.prayers
-      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status IN ('pending', 'hidden')
+      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status = p_from
       ORDER BY seq
     LOOP
       UPDATE public.prayers
@@ -621,21 +654,21 @@ BEGIN
           approved_at = NOW(),
           display_status = CASE WHEN display_status = 'displayed' THEN 'displayed'
                                 ELSE public.prayer_display_status_for(content_public, v_settings) END
-      WHERE seq = v_seq;
-      v_count := v_count + 1;
+      WHERE seq = v_seq AND status = p_from; -- 그 사이 다른 관리자가 승인·숨김했으면 건너뜀
+      IF FOUND THEN v_count := v_count + 1; END IF;
     END LOOP;
   ELSIF p_kind = 'chat' THEN
     FOR v_seq IN
       SELECT seq FROM public.chats
-      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status IN ('pending', 'hidden')
+      WHERE event_id = v_event_id AND seq = ANY(p_seqs) AND status = p_from
       ORDER BY seq
     LOOP
       UPDATE public.chats
       SET status = 'visible',
           approved_seq = CASE WHEN display_status = 'displayed' AND approved_seq IS NOT NULL
                               THEN approved_seq ELSE nextval('public.approval_seq') END
-      WHERE seq = v_seq;
-      v_count := v_count + 1;
+      WHERE seq = v_seq AND status = p_from;
+      IF FOUND THEN v_count := v_count + 1; END IF;
     END LOOP;
   ELSE
     RAISE EXCEPTION 'invalid kind: %', p_kind;
@@ -734,9 +767,16 @@ AS $$
 DECLARE
   v_event_id UUID;
   v_result BIGINT;
+  v_current BIGINT;
+  v_found BOOLEAN;
 BEGIN
   SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
   IF v_event_id IS NULL THEN RETURN NULL; END IF;
+  -- 값이 그대로면 갱신 생략
+  SELECT prayer_resume, true INTO v_current, v_found FROM public.display_state WHERE event_id = v_event_id;
+  IF v_found AND v_current IS NOT DISTINCT FROM GREATEST(COALESCE(p_seq, 0), 0) THEN
+    RETURN v_current;
+  END IF;
   INSERT INTO public.display_state (event_id) VALUES (v_event_id) ON CONFLICT (event_id) DO NOTHING;
   UPDATE public.display_state
   SET prayer_resume = GREATEST(COALESCE(p_seq, 0), 0), updated_at = NOW()
@@ -760,9 +800,20 @@ AS $$
 DECLARE
   v_event_id UUID;
   v_result BIGINT;
+  v_current BIGINT;
 BEGIN
   SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
   IF v_event_id IS NULL THEN RETURN NULL; END IF;
+
+  -- 위치가 그대로(또는 뒤로)면 행을 잠그지 않고 바로 반환 (2026-12-22)
+  -- display_state는 행사당 1행이라 기도·채팅 커서·이어서 송출 위치 보고가 모두 같은 행을 잠근다
+  IF NOT COALESCE(p_force, false) THEN
+    SELECT CASE WHEN p_kind = 'prayer' THEN prayer_cursor ELSE chat_cursor END INTO v_current
+    FROM public.display_state WHERE event_id = v_event_id;
+    IF v_current IS NOT NULL AND p_cursor <= v_current THEN
+      RETURN v_current;
+    END IF;
+  END IF;
 
   -- 커서 보고는 LED/관리자에게 신호를 보내지 않는다 (불필요한 재조회 루프 방지)
   PERFORM set_config('app.skip_signal', 'on', true);
@@ -846,7 +897,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.get_stats(p_event_slug TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public
 AS $$
@@ -857,8 +908,13 @@ BEGIN
   SELECT id INTO v_event_id FROM public.events WHERE slug = p_event_slug;
   IF v_event_id IS NULL THEN RETURN NULL; END IF;
 
+  -- 10초 캐시: 관리자 여러 명·LED가 5초마다 불러도 집계는 10초에 1번 (2026-12-22)
+  SELECT data INTO v_result FROM public.stats_cache
+  WHERE event_id = v_event_id AND computed_at > NOW() - INTERVAL '10 seconds';
+  IF FOUND THEN RETURN v_result; END IF;
+
   SELECT jsonb_build_object(
-    'online_now', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND last_seen_at > NOW() - INTERVAL '60 seconds'),
+    'online_now', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND last_seen_at > NOW() - INTERVAL '120 seconds'),
     'participants_total', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND consented_at IS NOT NULL),
     'prayers_total', p.total, 'prayer_authors', p.authors,
     'prayers_displayed', p.displayed, 'prayers_waiting', p.waiting,
@@ -888,6 +944,8 @@ BEGIN
     FROM public.chats WHERE event_id = v_event_id
   ) c;
 
+  INSERT INTO public.stats_cache (event_id, data, computed_at) VALUES (v_event_id, v_result, NOW())
+  ON CONFLICT (event_id) DO UPDATE SET data = EXCLUDED.data, computed_at = EXCLUDED.computed_at;
   RETURN v_result;
 END;
 $$;
@@ -1037,7 +1095,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.get_display_state(p_event_slug TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public
 AS $$
@@ -1145,18 +1203,20 @@ END $$;
 GRANT EXECUTE ON FUNCTION public.touch_participant(TEXT, UUID) TO anon;
 
 -- ---------------------------------------------------------------------
--- 7. Realtime: realtime_signals만 공개
+-- 7. Realtime: 사용하지 않음 (2026-12-22). LED·관리자는 realtime_signals를 폴링한다
 -- ---------------------------------------------------------------------
-ALTER TABLE public.realtime_signals REPLICA IDENTITY FULL;
+-- Realtime 사용 중단: LED·관리자는 realtime_signals를 폴링한다 (2026-12-22)
+-- publication에서 빼서 Realtime이 DB 변경 기록(WAL)을 읽지 않게 하고, 변경 기록 크기도 줄인다
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  IF EXISTS (
     SELECT 1 FROM pg_publication_tables
     WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'realtime_signals'
   ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.realtime_signals;
+    ALTER PUBLICATION supabase_realtime DROP TABLE public.realtime_signals;
   END IF;
 END $$;
+ALTER TABLE public.realtime_signals REPLICA IDENTITY DEFAULT;
 
 -- ---------------------------------------------------------------------
 -- 8. 시드: 행사 1개 (slug는 NEXT_PUBLIC_EVENT_SLUG와 같아야 함)

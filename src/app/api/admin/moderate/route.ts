@@ -6,9 +6,12 @@ import { handleServerError, jsonError, jsonOk, readJsonBody } from '@/lib/server
 
 export const dynamic = 'force-dynamic';
 
-const RPC_BY_ACTION = { approve: 'approve_items', hide: 'hide_items', delete: 'delete_items' } as const;
+const RPC_BY_ACTION = { approve: 'approve_items', restore: 'approve_items', hide: 'hide_items', delete: 'delete_items' } as const;
 
-/** 승인 / 숨김 / 삭제(soft) — 여러 건 일괄 */
+/**
+ * 승인 / 다시 보이기 / 숨김 / 삭제(soft) — 여러 건 일괄
+ * approve는 '승인 대기'인 글만, restore는 '숨김'인 글만 바꾼다 (다른 관리자가 방금 숨긴 글을 늦게 온 승인이 되살리지 않게)
+ */
 export async function POST(request: NextRequest) {
   const denied = requireAdmin(request);
   if (denied) return denied;
@@ -18,7 +21,7 @@ export async function POST(request: NextRequest) {
   const seqs = Array.isArray(body?.seqs) ? body.seqs : [];
   if (
     (kind !== 'prayer' && kind !== 'chat') ||
-    (action !== 'approve' && action !== 'hide' && action !== 'delete') ||
+    (action !== 'approve' && action !== 'restore' && action !== 'hide' && action !== 'delete') ||
     seqs.length === 0 ||
     seqs.length > 1000 ||
     !seqs.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)
@@ -26,10 +29,11 @@ export async function POST(request: NextRequest) {
     return jsonError('bad_request', 400);
   }
   try {
-    const changed = await callRpc<number>(RPC_BY_ACTION[action], {
+    const changed = await callRpc<number>(RPC_BY_ACTION[action as keyof typeof RPC_BY_ACTION], {
       p_event_slug: currentEventSlug(),
       p_kind: kind,
       p_seqs: seqs,
+      ...(action === 'approve' ? { p_from: 'pending' } : action === 'restore' ? { p_from: 'hidden' } : {}),
     });
     return jsonOk({ changed });
   } catch (err) {

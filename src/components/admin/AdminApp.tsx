@@ -14,7 +14,7 @@ import { Btn } from '@/components/admin/ui';
 import { LogoMark } from '@/components/member/icons';
 import { SESSION_EXPIRED_EVENT, adminFetch } from '@/lib/admin/api';
 import { throttle } from '@/lib/display/throttle';
-import { useSignals } from '@/lib/display/useSignals';
+import { isEventActive, useSignals } from '@/lib/display/useSignals';
 import type { AdminEvent, AdminStats } from '@/types/admin';
 import type { EventSettings } from '@/types/db';
 
@@ -83,7 +83,10 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
     [loadEvent, loadStats]
   );
   useEffect(() => () => Object.values(throttles).forEach((t) => t.cancel()), [throttles]);
-  const { realtimeOk } = useSignals('admin-signals', (id) => (id === 'settings' ? throttles.settings.call() : throttles.items.call()));
+  const { connected } = useSignals(
+    (id) => (id === 'settings' ? throttles.settings.call() : throttles.items.call()),
+    isEventActive(event?.settings)
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -145,8 +148,8 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
               {event ? `${event.settings.church_name} · ${event.year} ${event.settings.event_name}` : '관리자'}
             </span>
             <span
-              className={`ml-1 h-2.5 w-2.5 shrink-0 rounded-full ${realtimeOk ? 'bg-accent' : 'bg-amber-500'}`}
-              title={realtimeOk ? '실시간 연결됨' : '실시간 재연결 중 (5초 갱신은 계속됨)'}
+              className={`ml-1 h-2.5 w-2.5 shrink-0 rounded-full ${connected ? 'bg-accent' : 'bg-amber-500'}`}
+              title={connected ? '연결됨' : '연결 재시도 중'}
             />
           </div>
           <div className="flex items-center gap-2">

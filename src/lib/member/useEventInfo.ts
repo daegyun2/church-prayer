@@ -12,8 +12,16 @@ const HEARTBEAT_MS = 30_000;
 export function useEventInfo(participantId: string | null) {
   const [info, setInfo] = useState<PublicEventInfo | null>(null);
   const [offline, setOffline] = useState(false);
+  // 서버에 이 기기의 참가 기록이 있는지. 지금 기기 ID로 보낸 요청의 응답만 반영 (동의 직후 이전 응답이 섞이지 않게)
+  const [registered, setRegistered] = useState<boolean | null>(null);
   const idRef = useRef(participantId);
   idRef.current = participantId;
+
+  const apply = (next: PublicEventInfo | null, sentId: string | null) => {
+    if (!next) return;
+    setInfo(next);
+    if (sentId && sentId === idRef.current && typeof next.registered === 'boolean') setRegistered(next.registered);
+  };
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -25,8 +33,9 @@ export function useEventInfo(participantId: string | null) {
       timer = null;
       if (document.hidden) return;
       try {
-        const next = await touchParticipant(EVENT_SLUG, idRef.current);
-        if (!cancelled && next) setInfo(next);
+        const sentId = idRef.current;
+        const next = await touchParticipant(EVENT_SLUG, sentId);
+        if (!cancelled) apply(next, sentId);
         if (!cancelled) setOffline(false);
       } catch {
         if (!cancelled) setOffline(true);
@@ -58,9 +67,12 @@ export function useEventInfo(participantId: string | null) {
 
   // 참가 등록 직후 한 번 더 호출해 접속 상태 반영
   useEffect(() => {
+    setRegistered(null);
     if (!participantId) return;
-    touchParticipant(EVENT_SLUG, participantId).then((next) => next && setInfo(next)).catch(() => {});
+    touchParticipant(EVENT_SLUG, participantId)
+      .then((next) => apply(next, participantId))
+      .catch(() => {});
   }, [participantId]);
 
-  return { info, offline };
+  return { info, offline, registered };
 }

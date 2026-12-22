@@ -6,7 +6,7 @@ import { ConsentGate } from '@/components/member/ConsentGate';
 import { LogoMark, PencilIcon } from '@/components/member/icons';
 import { PrayerComposer } from '@/components/member/PrayerComposer';
 import { messageForCode } from '@/lib/member/messages';
-import { onOutboxResult, useOutbox } from '@/lib/member/outbox';
+import { onOutboxResult, resumeAfterConsent, useOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, getOrCreateDeviceId, readStorage, writeStorage } from '@/lib/member/storage';
 import { useEventInfo } from '@/lib/member/useEventInfo';
 import { captionLine, churchName, eventTitle, tabTitle } from '@/lib/eventText';
@@ -25,7 +25,7 @@ export function MemberApp() {
     setReady(true);
   }, []);
 
-  const { info, offline } = useEventInfo(consented ? deviceId : null);
+  const { info, offline, registered } = useEventInfo(consented ? deviceId : null);
   const pending = useOutbox();
 
   // 브라우저 탭 제목: "{title} · {church_name}"
@@ -55,6 +55,20 @@ export function MemberApp() {
     setConsented(false);
   }, []);
 
+  // 폰에는 동의 기록이 있는데 서버에 참가자가 없으면(행사 데이터 정리 등) 동의 화면을 다시 띄운다. 이름은 미리 채워 둠
+  useEffect(() => {
+    if (consented && registered === false) needConsent();
+  }, [consented, registered, needConsent]);
+
+  // 전송했는데 서버가 '동의 없음'이라고 하면 같은 처리 (글은 미전송함에 보관 → 동의 후 자동 전송)
+  useEffect(
+    () =>
+      onOutboxResult((_item, outcome) => {
+        if (outcome.type === 'retry' && outcome.reason === 'consent') needConsent();
+      }),
+    [needConsent]
+  );
+
   if (!ready) {
     return <main className="min-h-dvh bg-paper" />;
   }
@@ -73,6 +87,7 @@ export function MemberApp() {
           writeStorage(STORAGE_KEYS.consented, '1');
           setName(n);
           setConsented(true);
+          void resumeAfterConsent();
         }}
       />
     );

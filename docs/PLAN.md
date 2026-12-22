@@ -34,7 +34,7 @@
 ### M3 — LED `/display`
 - `?key=` → HttpOnly 쿠키 → key 없는 URL로 리다이렉트
 - `src/components/display/`: Stage(1920×1080 scale), GuideMode, PrayerTicker, ChatTicker, ClosingMode, CountsBar — 기도/채팅 대기열·rAF 루프 분리
-- `useSignals`: Realtime(realtime_signals) + 5초 백업 폴링, 큐 조회는 최대 1회/초로 묶음
+- `useSignals`: realtime_signals 폴링(행사 중 1초 / 아님 15초 / 숨김 10초, 2026-12-22 Realtime에서 변경), 큐 조회는 최대 1회/초로 묶음
 - `src/app/api/display/{queue,cursor}/route.ts` — 비공개 내용은 서버에서 제외/문구 치환
 
 ### M4 — 관리자 `/admin`
@@ -59,7 +59,7 @@
 | 7 | "송출 종료" = 재생 정지 + 커서 유지 |
 | 8 | 백업/복구는 앱 기능 대신 M7 문서의 수동 절차 |
 | 9 | outbox 재전송 중 속도 제한 응답은 실패가 아니라 다음 주기 재시도 |
-| 10 | "현재 접속" = 최근 60초 heartbeat(화면 켜 둔 인원)로 표기 |
+| 10 | "현재 접속" = 최근 120초 heartbeat(화면 켜 둔 인원)로 표기 (2026-12-22: 60초 → 120초) |
 | 11 | 기도 승인 모드 운영 인원(관리자 2명+) 또는 auto 전환 판단을 OPERATIONS.md에 포함 |
 | 12 | Vercel Hobby 약관(비상업) 인지 |
 | 13 | adminAuth의 인메모리 폴백은 로컬 개발 전용, 프로덕션은 DB 경로만 |

@@ -11,7 +11,7 @@ import { ScrollTicker } from '@/components/display/ScrollTicker';
 import { Stage } from '@/components/display/Stage';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
-import { useSignals } from '@/lib/display/useSignals';
+import { isEventActive, useSignals } from '@/lib/display/useSignals';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
@@ -129,7 +129,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
     },
     [throttles]
   );
-  const { realtimeOk } = useSignals('display-signals', onSignal);
+  const { connected } = useSignals(onSignal, isEventActive(s));
 
   // 송출 커서 보고 (2초마다)
   // - cursor: 끝까지 보인 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
@@ -252,8 +252,8 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
         {mode === 'guide' && <GuideMode state={state} />}
         {mode === 'closing' && <ClosingMode state={state} />}
 
-        {!realtimeOk && (
-          <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="실시간 연결 재시도 중 (5초 백업 폴링 동작 중)" />
+        {!connected && (
+          <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="서버 연결 재시도 중" />
         )}
       </Stage>
       <FullscreenButton />
