@@ -18,6 +18,7 @@ import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
 import { isEventActive, useSignals } from '@/lib/display/useSignals';
+import { useAmenCounts } from '@/lib/display/useAmenCounts';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
@@ -136,6 +137,9 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   );
   const { connected } = useSignals(onSignal, isEventActive(s));
 
+  // 카드의 '함께 기도합니다' 수 (5초마다, 바뀐 것만. 공감이 꺼져 있거나 카드 화면이 아니면 멈춤)
+  const amens = useAmenCounts(state.event_id ?? null, s.amen_enabled !== false && (mode === 'live' || mode === 'prayer_full'));
+
   // 송출 위치 보고 (2초마다)
   // - cursor: 화면에 올라간 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
   // - resume(기도만): 다음 화면으로 넘어가며 지나간 마지막 항목 → 새로고침하면 그다음부터 다시 (반복 중엔 뒤로 갈 수 있음)
@@ -205,6 +209,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 onShown={onPrayerShown}
                 onExit={onPrayerExit}
                 seqsRef={prayerOnScreen}
+                amens={s.amen_enabled !== false ? amens : undefined}
                 emptyText="기도제목을 기다리고 있습니다"
               />
             </GlassPanel>

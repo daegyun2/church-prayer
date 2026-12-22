@@ -89,3 +89,44 @@ export function CloudOffIcon(props: IconProps) {
     </Svg>
   );
 }
+
+/** 공감(함께 기도합니다) 하트. filled면 채운 하트 */
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <Svg {...props}>
+      <path
+        d="M12 20s-7.5-4.6-7.5-10.2C4.5 7 6.4 5 8.8 5c1.4 0 2.5.7 3.2 1.8C12.7 5.7 13.8 5 15.2 5c2.4 0 4.3 2 4.3 4.8C19.5 15.4 12 20 12 20z"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </Svg>
+  );
+}
+
+/** 사람 (카드 작성자) */
+export function PersonIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5" />
+    </Svg>
+  );
+}
+
+/** 시계 (송출 예정) */
+export function ClockIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </Svg>
+  );
+}
+
+/** 내려받기 (기도카드 저장) */
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
+    </Svg>
+  );
+}

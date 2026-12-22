@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   outbox: `${prefix}outbox`,
   namePublic: `${prefix}name_public`,
   myChats: `${prefix}my_chats`, // 내가 보낸 채팅 seq (내 메시지 강조용)
+  myAmens: `${prefix}my_amens`, // 내가 '함께 기도합니다'를 누른 기도 (prayer_seq)
+  myPrayers: `${prefix}my_prayers`, // 내가 보낸 기도 (내 기도 순서·기도카드 이미지용, 이 폰에만)
 } as const;
 
 export function readStorage(key: string): string | null {
@@ -82,4 +84,22 @@ export function formatKstTime(iso: string): string {
   } catch {
     return '';
   }
+}
+
+/** 내가 공감한 기도 prayer_seq (최근 2,000개) */
+export function readMyAmens(): Set<number> {
+  try {
+    const parsed: unknown = JSON.parse(readStorage(STORAGE_KEYS.myAmens) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((n): n is number => typeof n === 'number') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function addMyAmen(seq: number): Set<number> {
+  const next = Array.from(readMyAmens());
+  if (!next.includes(seq)) next.push(seq);
+  const trimmed = next.slice(-2000);
+  writeStorage(STORAGE_KEYS.myAmens, JSON.stringify(trimmed));
+  return new Set(trimmed);
 }

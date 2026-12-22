@@ -25,13 +25,13 @@ interface SentState {
 }
 
 function previewText(name: string, nameChoice: NameChoice, contentChoice: ContentChoice): string {
-  if (contentChoice === 'private') return '본당 화면에는 보이지 않고, 담당자만 보고 함께 기도해요';
-  if (nameChoice === 'anon') return "본당 화면에 '익명'으로 기도내용이 함께 보여요";
-  return `본당 화면에 '${name}' 이름으로 기도내용이 함께 보여요`;
+  if (contentChoice === 'private') return '본당 화면과 기도 카드 목록에는 보이지 않고, 담당자만 보고 함께 기도해요';
+  if (nameChoice === 'anon') return "이름이 표시되지 않아요. 본당 화면과 '함께 기도하기'에 '익명'으로 보여요";
+  return `이름이 함께 표시돼요. 본당 화면과 '함께 기도하기'에 '${name}' 이름으로 보여요`;
 }
 
 function choiceSummary(nameChoice: NameChoice, contentChoice: ContentChoice): string {
-  return `${nameChoice === 'public' ? '이름 공개' : '익명'} · ${contentChoice === 'public' ? '모두와 함께' : '담당자만'}`;
+  return `${nameChoice === 'public' ? '실명' : '익명'} · ${contentChoice === 'public' ? '모두와 함께' : '담당자만'}`;
 }
 
 function PrayerComposerImpl({
@@ -189,8 +189,8 @@ function PrayerComposerImpl({
               value={nameChoice}
               onChange={setNameChoice}
               options={[
-                { value: 'public', label: '공개' },
-                { value: 'anon', label: '익명으로' },
+                { value: 'public', label: '실명' },
+                { value: 'anon', label: '익명' },
               ]}
             />
             <Segmented

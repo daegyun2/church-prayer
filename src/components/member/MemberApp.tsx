@@ -5,6 +5,7 @@ import { ChatPanel } from '@/components/member/ChatPanel';
 import { ConsentGate } from '@/components/member/ConsentGate';
 import { LogoMark, PencilIcon } from '@/components/member/icons';
 import { PrayerComposer } from '@/components/member/PrayerComposer';
+import { PrayerWall } from '@/components/member/PrayerWall';
 import { messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, resumeAfterConsent, useOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, getOrCreateDeviceId, readStorage, writeStorage } from '@/lib/member/storage';
@@ -17,6 +18,7 @@ export function MemberApp() {
   const [name, setName] = useState('');
   const [consented, setConsented] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [tab, setTab] = useState<'send' | 'wall'>('send');
 
   useEffect(() => {
     setDeviceId(getOrCreateDeviceId());
@@ -120,21 +122,36 @@ export function MemberApp() {
         </p>
       )}
 
-      <PrayerComposer
-        deviceId={deviceId}
-        name={name}
-        open={info?.prayer_open ?? false}
-        maxLen={info?.prayer_max_len ?? 500}
-        onNeedConsent={needConsent}
-      />
-      <ChatPanel
-        eventId={info?.event_id ?? null}
-        deviceId={deviceId}
-        name={name}
-        open={info?.chat_open ?? false}
-        maxLen={info?.chat_max_len ?? 100}
-        onNeedConsent={needConsent}
-      />
+      <Tabs tab={tab} onChange={setTab} />
+
+      {/* 탭을 바꿔도 기도 초안은 localStorage에 남는다. 보이지 않는 탭은 폴링하지 않음 */}
+      {tab === 'send' ? (
+        <>
+          <PrayerComposer
+            deviceId={deviceId}
+            name={name}
+            open={info?.prayer_open ?? false}
+            maxLen={info?.prayer_max_len ?? 500}
+            onNeedConsent={needConsent}
+          />
+          <ChatPanel
+            eventId={info?.event_id ?? null}
+            deviceId={deviceId}
+            name={name}
+            open={info?.chat_open ?? false}
+            maxLen={info?.chat_max_len ?? 100}
+            onNeedConsent={needConsent}
+          />
+        </>
+      ) : (
+        <PrayerWall
+          eventId={info?.event_id ?? null}
+          deviceId={deviceId}
+          amenEnabled={info?.amen_enabled ?? true}
+          onNeedConsent={needConsent}
+          onToast={setToast}
+        />
+      )}
 
       {toast && (
         <div
@@ -145,6 +162,37 @@ export function MemberApp() {
         </div>
       )}
     </main>
+  );
+}
+
+/** 탭: 보내기 / 함께 기도하기 (docs/DESIGN.md 5-13) */
+function Tabs({ tab, onChange }: { tab: 'send' | 'wall'; onChange: (t: 'send' | 'wall') => void }) {
+  const item = (value: 'send' | 'wall', label: string) => {
+    const active = tab === value;
+    return (
+      <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        onClick={() => {
+          onChange(value);
+          window.scrollTo({ top: 0 });
+        }}
+        className={`h-seg flex-1 rounded-seg text-label-lg transition-colors duration-seg ${
+          active ? 'bg-accent font-bold text-accent-fg' : 'bg-transparent font-medium text-ink-sub'
+        }`}
+      >
+        {label}
+      </button>
+    );
+  };
+  return (
+    <div role="tablist" aria-label="화면 선택" className="sticky top-0 z-10 -mx-gutter bg-paper px-gutter py-3">
+      <div className="flex gap-1 rounded-ui bg-track p-[3px]">
+        {item('send', '기도·응원 보내기')}
+        {item('wall', '함께 기도하기')}
+      </div>
+    </div>
   );
 }
 

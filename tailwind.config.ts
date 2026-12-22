@@ -24,6 +24,8 @@ export default {
         placeholder: "#8C877E",
         accent: { DEFAULT: "#3A4D39", fg: "#FFFFFF" },
         danger: "#9B2C2C", // 오류 문구 전용 (장식 금지, 미색 위 대비 7:1)
+        // '함께 기도합니다'(공감) 전용 — 목사님 시안 pastor-features.png의 분홍 하트 버튼 (흰 글자 대비 5.3:1)
+        amen: { DEFAULT: "#B8325A", fg: "#FFFFFF", soft: "#FBEAF0" },
         // LED 송출 화면 — 어두운 예배당 (CLAUDE.md 5-2)
         night: { 950: "#05070f", 900: "#0a0f1f", 800: "#111a33", 700: "#1b2747" },
         warm: { 50: "#fbf7ee", 100: "#f4ecd9", 300: "#e6cf9c", 400: "#d9b46a" },

@@ -20,9 +20,11 @@ export interface DisplaySettings {
   prayer_page_sec: number; // 기도 카드 한 화면(4장) 보여 주는 시간
   tree_branch_every: number; // 불빛 몇 개마다 가지 하나가 빛나는지
   tree_full_at: number; // 불빛 몇 개부터 나무 전체가 빛나는지
+  amen_enabled?: boolean; // '함께 기도합니다' 켜짐
 }
 
 export interface DisplayState {
+  event_id?: string;
   title: string;
   year: number;
   slogan: string;

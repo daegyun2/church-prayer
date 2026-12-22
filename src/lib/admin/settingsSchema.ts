@@ -34,6 +34,7 @@ export const SETTINGS_RULES: Record<string, Rule> = {
   prayer_page_sec: { type: 'int', min: 3, max: 30 },
   tree_branch_every: { type: 'int', min: 1, max: 500 },
   tree_full_at: { type: 'int', min: 1, max: 1200 },
+  amen_enabled: { type: 'bool' },
 };
 
 export const META_LIMITS = { title: 60, slogan: 80, closing_message: 300 } as const;

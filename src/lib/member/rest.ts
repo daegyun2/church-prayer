@@ -23,6 +23,7 @@ export interface PublicEventInfo {
   prayer_max_len: number;
   chat_max_len: number;
   registered?: boolean | null; // 이 기기가 서버에 동의한 참가자로 있는지 (기기 ID를 보냈을 때만)
+  amen_enabled?: boolean; // '함께 기도합니다' 켜짐 (관리자가 끌 수 있음)
 }
 
 export interface FeedItem {
@@ -76,4 +77,73 @@ export async function fetchLatestFeed(eventId: string, limit = 200): Promise<Fee
   if (!res.ok) throw new Error(`feed ${res.status}`);
   const rows = (await res.json()) as FeedItem[];
   return rows.reverse();
+}
+
+// ---------------------------------------------------------------------
+// 기도 카드 (함께 기도하기) — prayer_cards: 승인된 공개 기도만, 익명은 '익명'
+// rev: 카드가 생기거나 빠질 때 / crev: 공감 수가 바뀔 때. 둘 다 '마지막으로 받은 값 이후'만 받는다
+// ---------------------------------------------------------------------
+export interface PrayerCard {
+  prayer_seq: number;
+  ord: number; // 승인 순서
+  display_name: string;
+  content: string;
+  created_at: string;
+  removed: boolean;
+  amen_count: number;
+  rev: number;
+  crev: number;
+}
+export interface CardCount {
+  s: number; // prayer_seq
+  o: number; // ord (= approved_seq, LED 카드 번호)
+  n: number; // amen_count
+  r: number; // crev
+}
+
+const CARD_SELECT = 'prayer_seq,ord,display_name,content,created_at,removed,amen_count,rev,crev';
+
+/** 최근 카드 (승인 순서 역순) — 첫 로드, '더 보기'(beforeOrd) */
+export async function fetchCards(eventId: string, limit: number, beforeOrd?: number): Promise<PrayerCard[]> {
+  const url =
+    `${PUBLIC_SUPABASE_URL}/rest/v1/prayer_cards?select=${CARD_SELECT}` +
+    `&event_id=eq.${encodeURIComponent(eventId)}&removed=is.false` +
+    (beforeOrd !== undefined ? `&ord=lt.${beforeOrd}` : '') +
+    `&order=ord.desc&limit=${limit}&${KEY_PARAM}`;
+  const res = await fetchWithTimeout(url, {});
+  if (!res.ok) throw new Error(`cards ${res.status}`);
+  return (await res.json()) as PrayerCard[];
+}
+
+/**
+ * 바뀐 것만 한 번에 (요청 1번): 생기거나 빠진 카드(rev > afterRev) + 공감 수가 바뀐 카드(crev > afterCrev, 번호·숫자만)
+ * STABLE RPC를 GET으로 → 헤더 없이 주소의 apikey만 → 사전 확인(OPTIONS) 없음
+ */
+export async function fetchWallChanges(
+  eventId: string,
+  afterRev: number,
+  afterCrev: number,
+  opts: { cards?: boolean; counts?: boolean } = {}
+): Promise<{ cards: PrayerCard[]; counts: CardCount[] }> {
+  const url =
+    `${PUBLIC_SUPABASE_URL}/rest/v1/rpc/get_prayer_wall?p_event_id=${encodeURIComponent(eventId)}` +
+    `&p_rev=${afterRev}&p_crev=${afterCrev}` +
+    `&p_with_cards=${opts.cards === false ? 'false' : 'true'}&p_with_counts=${opts.counts === false ? 'false' : 'true'}&${KEY_PARAM}`;
+  const res = await fetchWithTimeout(url, {});
+  if (!res.ok) throw new Error(`wall ${res.status}`);
+  const j = (await res.json()) as { cards: PrayerCard[]; counts: [number, number, number, number][] };
+  return { cards: j.cards ?? [], counts: (j.counts ?? []).map(([s, o, n, r]) => ({ s, o, n, r })) };
+}
+
+export type AmenResult = { ok: boolean; code: string; count?: number; retry_after?: number };
+
+/** '함께 기도합니다' (anon RPC: amen_prayer) */
+export async function amenPrayer(eventSlug: string, participantId: string, prayerSeq: number): Promise<AmenResult> {
+  const res = await fetchWithTimeout(`${PUBLIC_SUPABASE_URL}/rest/v1/rpc/amen_prayer`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_event_slug: eventSlug, p_participant_id: participantId, p_prayer_seq: prayerSeq }),
+  });
+  if (!res.ok) throw new Error(`amen ${res.status}`);
+  return (await res.json()) as AmenResult;
 }

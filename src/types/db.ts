@@ -31,6 +31,7 @@ export interface EventSettings {
   prayer_page_sec: number;
   tree_branch_every: number;
   tree_full_at: number;
+  amen_enabled: boolean; // 2026-12-23 B. '함께 기도합니다' 켜기/끄기
 }
 
 export interface EventRow {

@@ -28,7 +28,8 @@ AS $$
     "slogan_label": "2027년 표어", "slogan_highlight": "복음의 능력", "slogan_verse": "(롬 1:16)",
     "church_tagline": "예수님의 생명이 약동하는",
     "prayer_page_sec": 5,
-    "tree_branch_every": 50, "tree_full_at": 300
+    "tree_branch_every": 50, "tree_full_at": 300,
+    "amen_enabled": true
   }'::jsonb
 $$;
 
@@ -160,6 +161,35 @@ ALTER TABLE public.stats_cache ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.stats_cache FROM anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.stats_cache TO service_role;
 
+-- 기도 카드 공감 (2026-12-23, 마이그레이션 202612231200)
+CREATE SEQUENCE IF NOT EXISTS public.card_rev_seq;
+
+CREATE TABLE IF NOT EXISTS public.prayer_cards (
+  prayer_seq BIGINT PRIMARY KEY REFERENCES public.prayers(seq) ON DELETE CASCADE,
+  event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+  ord BIGINT NOT NULL, -- approved_seq (승인 순서)
+  display_name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  removed BOOLEAN NOT NULL DEFAULT FALSE,
+  amen_count INTEGER NOT NULL DEFAULT 0,
+  rev BIGINT NOT NULL DEFAULT nextval('public.card_rev_seq'),
+  crev BIGINT NOT NULL DEFAULT nextval('public.card_rev_seq')
+);
+CREATE INDEX IF NOT EXISTS idx_prayer_cards_rev ON public.prayer_cards (event_id, rev);
+CREATE INDEX IF NOT EXISTS idx_prayer_cards_crev ON public.prayer_cards (event_id, crev);
+CREATE INDEX IF NOT EXISTS idx_prayer_cards_ord ON public.prayer_cards (event_id, ord DESC) WHERE NOT removed;
+
+CREATE TABLE IF NOT EXISTS public.prayer_amens (
+  prayer_seq BIGINT NOT NULL REFERENCES public.prayers(seq) ON DELETE CASCADE,
+  participant_id UUID NOT NULL,
+  event_id UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (prayer_seq, participant_id),
+  FOREIGN KEY (event_id, participant_id) REFERENCES public.participants(event_id, id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_prayer_amens_participant ON public.prayer_amens (event_id, participant_id, created_at);
+
 -- 승인 순서 전역 시퀀스 (승인 시점 / 자동 모드는 INSERT 시점에 부여)
 CREATE SEQUENCE IF NOT EXISTS public.approval_seq;
 
@@ -238,6 +268,46 @@ DROP TRIGGER IF EXISTS trg_chats_sync_feed ON public.chats;
 CREATE TRIGGER trg_chats_sync_feed
   AFTER INSERT OR UPDATE OF status, approved_seq, name_public, content, author_name OR DELETE ON public.chats
   FOR EACH ROW EXECUTE FUNCTION public.sync_chat_feed();
+
+-- prayers → prayer_cards 동기화
+CREATE OR REPLACE FUNCTION public.sync_prayer_card()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.status = 'approved' AND NEW.content_public AND NEW.approved_seq IS NOT NULL THEN
+    INSERT INTO public.prayer_cards (prayer_seq, event_id, ord, display_name, content, created_at)
+    VALUES (
+      NEW.seq, NEW.event_id, NEW.approved_seq,
+      CASE WHEN NEW.name_public THEN NEW.author_name ELSE '익명' END,
+      NEW.content, NEW.created_at
+    )
+    ON CONFLICT (prayer_seq) DO UPDATE
+      SET ord = EXCLUDED.ord,
+          display_name = EXCLUDED.display_name,
+          content = EXCLUDED.content,
+          removed = FALSE,
+          rev = nextval('public.card_rev_seq')
+      WHERE public.prayer_cards.removed
+         OR public.prayer_cards.ord <> EXCLUDED.ord
+         OR public.prayer_cards.content <> EXCLUDED.content
+         OR public.prayer_cards.display_name <> EXCLUDED.display_name;
+  ELSE
+    -- 숨김·삭제·비공개: 내용을 비우고 '빠짐' 표시만 남긴다 (폰이 목록에서 지우도록)
+    UPDATE public.prayer_cards
+    SET removed = TRUE, content = '', display_name = '', rev = nextval('public.card_rev_seq')
+    WHERE prayer_seq = NEW.seq AND NOT removed;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_prayers_sync_card ON public.prayers;
+CREATE TRIGGER trg_prayers_sync_card
+  AFTER INSERT OR UPDATE OF status, approved_seq, content_public, name_public, content, author_name ON public.prayers
+  FOR EACH ROW EXECUTE FUNCTION public.sync_prayer_card();
 
 -- ---------------------------------------------------------------------
 -- 3. 내부 헬퍼
@@ -569,6 +639,116 @@ BEGIN
 END;
 $$;
 
+-- 공감: 폰이 Supabase에 직접 호출 (anon)
+CREATE OR REPLACE FUNCTION public.amen_prayer(p_event_slug TEXT, p_participant_id UUID, p_prayer_seq BIGINT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_p public.participants%ROWTYPE;
+  v_last TIMESTAMPTZ;
+  v_recent INTEGER;
+  v_count INTEGER;
+BEGIN
+  IF p_participant_id IS NULL OR p_prayer_seq IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'bad_request');
+  END IF;
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'event_not_found');
+  END IF;
+  IF NOT COALESCE((v_settings->>'amen_enabled')::BOOLEAN, true) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'amen_off');
+  END IF;
+
+  -- 참가자 행은 잠그지 않는다 (공감은 기도·채팅 전송과 줄 서지 않게)
+  SELECT * INTO v_p FROM public.participants WHERE event_id = v_event_id AND id = p_participant_id;
+  IF NOT FOUND OR v_p.consented_at IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'no_consent');
+  END IF;
+  IF v_p.is_blocked THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'blocked');
+  END IF;
+
+  -- 이미 공감한 카드면 그대로 성공 (다시 눌러도 숫자는 그대로)
+  IF EXISTS (SELECT 1 FROM public.prayer_amens WHERE prayer_seq = p_prayer_seq AND participant_id = p_participant_id) THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'duplicate',
+      'count', (SELECT amen_count FROM public.prayer_cards WHERE prayer_seq = p_prayer_seq));
+  END IF;
+
+  -- 속도 제한 (기기 UUID 기준): 1초 1번 + 1분 30번
+  SELECT max(created_at), count(*) INTO v_last, v_recent
+  FROM public.prayer_amens
+  WHERE event_id = v_event_id AND participant_id = p_participant_id AND created_at > NOW() - INTERVAL '1 minute';
+  IF v_last > NOW() - INTERVAL '1 second' OR v_recent >= 30 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'rate_limited', 'retry_after', CASE WHEN v_recent >= 30 THEN 30 ELSE 1 END);
+  END IF;
+
+  INSERT INTO public.prayer_amens (prayer_seq, participant_id, event_id)
+  SELECT c.prayer_seq, p_participant_id, v_event_id
+  FROM public.prayer_cards c
+  WHERE c.prayer_seq = p_prayer_seq AND c.event_id = v_event_id AND NOT c.removed
+  ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN
+    IF EXISTS (SELECT 1 FROM public.prayer_amens WHERE prayer_seq = p_prayer_seq AND participant_id = p_participant_id) THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'duplicate',
+        'count', (SELECT amen_count FROM public.prayer_cards WHERE prayer_seq = p_prayer_seq));
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'not_found');
+  END IF;
+
+  UPDATE public.prayer_cards
+  SET amen_count = amen_count + 1, crev = nextval('public.card_rev_seq')
+  WHERE prayer_seq = p_prayer_seq
+  RETURNING amen_count INTO v_count;
+
+  RETURN jsonb_build_object('ok', true, 'code', 'ok', 'count', v_count);
+END;
+$$;
+
+-- 기도 카드 폴링 (anon, GET): 바뀐 카드 + 바뀐 공감 수
+CREATE OR REPLACE FUNCTION public.get_prayer_wall(
+  p_event_id UUID,
+  p_rev BIGINT DEFAULT 0,
+  p_crev BIGINT DEFAULT 0,
+  p_with_cards BOOLEAN DEFAULT TRUE,
+  p_with_counts BOOLEAN DEFAULT TRUE
+)
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT jsonb_build_object(
+    -- 생기거나 빠진 카드 (rev 순, 최대 100장. 더 있으면 다음 폴링에서 이어 받음)
+    'cards', CASE WHEN p_with_cards THEN COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'prayer_seq', c.prayer_seq, 'ord', c.ord, 'display_name', c.display_name, 'content', c.content,
+        'created_at', c.created_at, 'removed', c.removed, 'amen_count', c.amen_count, 'rev', c.rev, 'crev', c.crev
+      ) ORDER BY c.rev)
+      FROM (
+        SELECT * FROM public.prayer_cards
+        WHERE event_id = p_event_id AND rev > COALESCE(p_rev, 0)
+        ORDER BY rev LIMIT 100
+      ) c
+    ), '[]'::jsonb) ELSE '[]'::jsonb END,
+    -- 공감 수가 바뀐 카드: [prayer_seq, ord, 공감 수, crev] (기도 내용 없음, 최대 500)
+    'counts', CASE WHEN p_with_counts THEN COALESCE((
+      SELECT jsonb_agg(jsonb_build_array(c.prayer_seq, c.ord, c.amen_count, c.crev) ORDER BY c.crev)
+      FROM (
+        SELECT prayer_seq, ord, amen_count, crev FROM public.prayer_cards
+        WHERE event_id = p_event_id AND crev > COALESCE(p_crev, 0)
+        ORDER BY crev LIMIT 500
+      ) c
+    ), '[]'::jsonb) ELSE '[]'::jsonb END
+  );
+$$;
+
 -- heartbeat: 폰이 Supabase에 직접 호출 (anon). 공개 행사 정보(접수 오픈 여부 등)를 함께 반환
 -- 기존 참가자만 갱신, 20초 이내 재호출은 UPDATE 생략
 DROP FUNCTION IF EXISTS public.touch_participant(TEXT, UUID);
@@ -614,6 +794,7 @@ BEGIN
     'chat_open', COALESCE((v_settings->>'chat_open')::BOOLEAN, false),
     'prayer_max_len', (v_settings->>'prayer_max_len')::INTEGER,
     'chat_max_len', (v_settings->>'chat_max_len')::INTEGER,
+    'amen_enabled', COALESCE((v_settings->>'amen_enabled')::BOOLEAN, true),
     'registered', v_registered
   );
 END;
@@ -915,7 +1096,7 @@ BEGIN
   -- 10초 캐시: 관리자 여러 명·LED가 5초마다 불러도 집계는 10초에 1번 (2026-12-22)
   SELECT data INTO v_result FROM public.stats_cache
   WHERE event_id = v_event_id AND computed_at > NOW() - INTERVAL '10 seconds';
-  IF FOUND AND v_result ? 'prayers_approved' THEN RETURN v_result; END IF;
+  IF FOUND AND v_result ? 'amens_total' THEN RETURN v_result; END IF;
 
   SELECT jsonb_build_object(
     'online_now', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND last_seen_at > NOW() - INTERVAL '120 seconds'),
@@ -926,7 +1107,8 @@ BEGIN
     'prayers_pending', p.pending, 'prayers_skipped', p.skipped, 'prayers_hidden', p.hidden,
     'chats_total', c.total, 'chat_authors', c.authors,
     'chats_displayed', c.displayed, 'chats_waiting', c.waiting,
-    'chats_pending', c.pending, 'chats_hidden', c.hidden
+    'chats_pending', c.pending, 'chats_hidden', c.hidden,
+    'amens_total', (SELECT count(*) FROM public.prayer_amens WHERE event_id = v_event_id)
   ) INTO v_result
   FROM (
     SELECT
@@ -1052,7 +1234,8 @@ BEGIN
           ELSE CASE WHEN p.name_public THEN p.author_name || '님의 기도제목이 올려졌습니다' ELSE '익명의 기도제목이 올려졌습니다' END
         END,
         'private', NOT p.content_public,
-        'at', p.created_at
+        'at', p.created_at,
+        'amen', COALESCE((SELECT c.amen_count FROM public.prayer_cards c WHERE c.prayer_seq = p.seq), 0)
       ) AS x
       FROM public.prayers p
       WHERE p.event_id = v_event_id
@@ -1125,6 +1308,7 @@ BEGIN
   v_stats := public.get_stats(p_event_slug);
 
   RETURN jsonb_build_object(
+    'event_id', v_event.id,
     'title', v_event.title,
     'year', v_event.year,
     'slogan', v_event.slogan,
@@ -1149,7 +1333,8 @@ BEGIN
       'church_tagline', v_settings->'church_tagline',
       'prayer_page_sec', v_settings->'prayer_page_sec',
       'tree_branch_every', v_settings->'tree_branch_every',
-      'tree_full_at', v_settings->'tree_full_at'
+      'tree_full_at', v_settings->'tree_full_at',
+      'amen_enabled', COALESCE(v_settings->'amen_enabled', 'true'::jsonb)
     ),
     'prayer_cursor', COALESCE(v_state.prayer_cursor, 0),
     'prayer_resume', v_state.prayer_resume,
@@ -1212,7 +1397,7 @@ BEGIN
         'detect_flags', 'prayer_display_status_for', 'consent_participant', 'submit_prayer', 'submit_chat',
         'touch_participant', 'approve_items', 'hide_items', 'delete_items', 'block_participant',
         'set_display_cursor', 'update_event_settings', 'get_stats', 'purge_event_data', 'purge_expired_events',
-        'get_display_queue', 'get_display_state'
+        'get_display_queue', 'get_display_state', 'sync_prayer_card', 'amen_prayer', 'get_prayer_wall'
       )
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.sig);
@@ -1220,6 +1405,24 @@ BEGIN
   END LOOP;
 END $$;
 GRANT EXECUTE ON FUNCTION public.touch_participant(TEXT, UUID) TO anon;
+GRANT EXECUTE ON FUNCTION public.amen_prayer(TEXT, UUID, BIGINT) TO anon;
+GRANT EXECUTE ON FUNCTION public.get_prayer_wall(UUID, BIGINT, BIGINT, BOOLEAN, BOOLEAN) TO anon;
+
+-- RLS: prayer_cards만 anon SELECT (LED에 나가는 것과 같은 정보: 표시 이름·내용·시각·공감 수)
+ALTER TABLE public.prayer_cards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.prayer_amens ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "anon read prayer_cards" ON public.prayer_cards;
+CREATE POLICY "anon read prayer_cards" ON public.prayer_cards FOR SELECT TO anon USING (true);
+REVOKE ALL ON public.prayer_cards, public.prayer_amens FROM anon, authenticated;
+GRANT SELECT ON public.prayer_cards TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.prayer_cards, public.prayer_amens TO service_role;
+REVOKE ALL ON SEQUENCE public.card_rev_seq FROM anon, authenticated;
+GRANT USAGE, SELECT, UPDATE ON SEQUENCE public.card_rev_seq TO service_role;
+
+REVOKE ALL ON FUNCTION public.sync_prayer_card() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.amen_prayer(TEXT, UUID, BIGINT) FROM PUBLIC, authenticated;
+GRANT EXECUTE ON FUNCTION public.amen_prayer(TEXT, UUID, BIGINT) TO anon, service_role;
+
 
 -- ---------------------------------------------------------------------
 -- 7. Realtime: 사용하지 않음 (2026-12-22). LED·관리자는 realtime_signals를 폴링한다

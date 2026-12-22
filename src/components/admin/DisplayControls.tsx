@@ -67,6 +67,23 @@ export function DisplayControls({
         </div>
       </Panel>
 
+      <Panel title="함께 기도하기 (공감)">
+        <OnOff
+          label="'함께 기도합니다' 버튼"
+          value={s.amen_enabled !== false}
+          onLabel="켜짐"
+          offLabel="꺼짐"
+          disabled={busy}
+          onChange={(v) =>
+            onPatch(
+              { amen_enabled: v },
+              v ? undefined : "'함께 기도합니다'를 끌까요?\n(성도 폰에서 버튼이 사라지고, 공감 수 확인 요청도 멈춥니다. 기도 카드 목록은 그대로 보입니다)"
+            )
+          }
+        />
+        <p className="mt-2 text-[14px] text-ink-sub">서버가 느려지면 먼저 이것을 끄세요. 누른 기록은 남아 있어 다시 켜면 그대로 이어집니다.</p>
+      </Panel>
+
       <Panel
         title="송출"
         right={

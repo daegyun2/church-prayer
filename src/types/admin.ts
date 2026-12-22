@@ -32,6 +32,7 @@ export interface AdminStats {
   chats_waiting: number;
   chats_pending: number;
   chats_hidden: number;
+  amens_total?: number; // '함께 기도합니다' 누적
 }
 
 export interface AdminEvent {
