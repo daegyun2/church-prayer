@@ -1,23 +1,33 @@
 # 부하 테스트 (M6) — k6
 
-**일정: 12/27, Supabase Pro 전환 후.** 실제 행사(`newyear-2026`)로는 절대 돌리지 않는다. **`dev` 행사 = Vercel Preview 배포**로 한다.
+기본 대상은 **`dev` 행사 = Vercel Preview 배포**. 실제 행사(`newyear-2026`, Production) 대상은 **`-e ALLOW_PROD=1`을 명시했을 때만** 실행된다
+(2026-12-22 사용자 결정으로 행사 전 Production에서 1회 실행. 끝나면 반드시 정리).
 
 ## 무엇을 흉내 내나
 
-성도 폰 1,000대(VU)가 실제와 같은 경로로 요청한다. VU마다 다른 기기 UUID를 쓰므로 같은 사람으로 묶이지 않는다.
+성도 폰(VU)이 실제와 같은 경로로 요청한다. VU마다 다른 기기 UUID(`00000000-0000-4000-9000-<VU번호>`)를 쓰므로 같은 사람으로 묶이지 않고, 정리할 때 정확히 골라 지울 수 있다.
 
 | 동작 | 경로 | 주기 |
 |---|---|---|
 | 채팅 새 글 폴링 | Supabase REST `chat_feed` 직접 | 4초 ± 0.5초 |
 | 최근 200개 재조회 | Supabase REST `chat_feed` 직접 | 60초 |
 | heartbeat | Supabase RPC `touch_participant` 직접 | 30초 ± 3초 |
-| 첫 화면·동의 | Vercel `/`, `/api/public/consent` | 1회 |
-| 기도제목 전송 | Vercel `/api/public/prayer` | 1인당 1~2건 |
-| 채팅 전송 | Vercel `/api/public/chat` | 1인당 2~6건 |
+| 첫 화면·동의 | Vercel `/`, `/api/public/consent` | 접속 시 1회 |
+| 기도제목 전송 | Vercel `/api/public/prayer` | 약 70%가 1건 (2~7분, 앞쪽에 몰림) |
+| 채팅 전송 | Vercel `/api/public/chat` | 2~7분 60%가 1~2건, 7~20분 40%가 1건 |
 
-진행: 2분 동안 0 → 1,000명, 10분 유지, 1분 종료 (약 13분).
-Vercel 호출은 약 1,000 × (페이지 1 + 동의 1 + 기도 1.5 + 채팅 4) ≈ **7,500건** → Hobby 월 100만 건 한도에 비해 작다.
-Supabase 요청은 약 1,000명 ÷ 4초 = 초당 250건 내외, 13분 동안 약 17만 건.
+시나리오 (경과 시간, `VUS` 기본 600):
+
+| 구간 | 시간 | 내용 |
+|---|---|---|
+| ramp | 0~2분 | 0 → VUS명 접속·동의 |
+| burst | 2~7분 | 기도제목 몰림 + 채팅 시작 |
+| steady | 7~20분 | 폴링 유지, 가끔 채팅 |
+| down | 20~25분 | 점점 종료 |
+
+`-e TIME_SCALE=0.2`이면 같은 흐름을 5분으로 줄여 사전 점검한다.
+Vercel 호출은 600명 기준 약 600 × (페이지 1 + 동의 1 + 기도 0.7 + 채팅 1.2) ≈ **2,300건** → Hobby 월 100만 건 한도에 비해 작다.
+Supabase 요청은 600명 ÷ 4초 ≈ 초당 150건 + heartbeat, 25분 동안 약 25만 건.
 
 ## 준비
 
@@ -27,7 +37,7 @@ Supabase 요청은 약 1,000명 ÷ 4초 = 초당 250건 내외, 13분 동안 약
 4. Preview에 Deployment Protection이 켜져 있으면 Vercel 프로젝트 → Settings → Deployment Protection →
    *Protection Bypass for Automation* 토큰을 만들어 `VERCEL_BYPASS`로 넘긴다
 5. dev 행사 접수가 열려 있는지 확인: 관리자 화면(Preview 주소 `/admin`) → 기도·채팅 **접수 중**.
-   기도 송출 방식은 실제와 같게 **승인 후 송출**로 둔다 (승인 대기열이 1,500건 쌓이는 것도 관리자 화면 확인 대상)
+   기도 송출 방식은 실제와 같게 **승인 후 송출**로 둔다 (600명 기준 승인 대기열이 약 420건 쌓이는 것도 관리자 화면 확인 대상)
 6. 다른 창에 Preview `/display?key=...`(LED)와 `/admin`을 띄워 두고 테스트 중 화면이 밀리지 않는지 눈으로 본다
 
 ## 실행
@@ -44,9 +54,21 @@ k6 run `
   loadtest/member.js
 ```
 
-- 먼저 작게: `-e VUS=50 -e HOLD=2m` 로 한 번 돌려 오류가 없는지 본다
+Production(실제 행사) 대상일 때만 (k6가 PATH에 없으면 `& "C:\Program Files\k6\k6.exe"`):
+
+```powershell
+k6 run -e ALLOW_PROD=1 -e EVENT_SLUG=newyear-2026 `
+  -e BASE_URL=https://cheomdan-prayer.vercel.app `
+  -e SUPABASE_URL=https://<ref>.supabase.co -e SUPABASE_ANON_KEY=<anon 키> `
+  -e VUS=600 loadtest/member.js
+```
+
+- `ALLOW_PROD=1` 없이 `EVENT_SLUG=newyear-2026`을 주면 바로 멈춘다
+- 시작 전 관리자 화면에서 접수를 열고, 끝나면 정리 SQL → 접수 마감 → LED 접속 안내 → 커서 초기화
+
+- 먼저 작게: `-e VUS=50 -e TIME_SCALE=0.2` (5분)로 한 번 돌려 오류가 없는지 본다
 - 폴링만 보고 싶으면 `-e SEND=0` (Vercel 호출 0)
-- 결과는 화면 요약 + `loadtest/results/summary-*.json|txt` (git 제외)
+- 결과는 화면 요약(요청별 p95·구간별 p95·가장 느린 구간) + `loadtest/results/summary-*.json|txt` (git 제외)
 
 ## 합격 기준
 
