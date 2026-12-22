@@ -749,6 +749,61 @@ AS $$
   );
 $$;
 
+-- 나의 기도 순서 (anon, GET)
+CREATE OR REPLACE FUNCTION public.get_my_prayers(p_event_slug TEXT, p_participant_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_items JSONB;
+BEGIN
+  IF p_participant_id IS NULL THEN
+    RETURN jsonb_build_object('items', '[]'::jsonb);
+  END IF;
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('items', '[]'::jsonb);
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(x ORDER BY (x->>'seq')::BIGINT DESC), '[]'::jsonb) INTO v_items
+  FROM (
+    SELECT jsonb_build_object(
+      'seq', p.seq,
+      'state', CASE
+        WHEN p.status IN ('hidden', 'deleted') THEN 'hidden'
+        WHEN p.status = 'pending' THEN 'pending'
+        WHEN p.display_status = 'skipped' THEN 'private'
+        WHEN p.display_status = 'displayed' THEN 'displayed'
+        ELSE 'waiting'
+      END,
+      -- 내 앞에서 송출을 기다리는 기도 수 (승인 순서)
+      'ahead', CASE WHEN p.status = 'approved' AND p.display_status = 'waiting' THEN (
+        SELECT count(*) FROM public.prayers q
+        WHERE q.event_id = v_event_id AND q.status = 'approved'
+          AND q.approved_seq < p.approved_seq AND q.display_status = 'waiting'
+      ) END
+    ) AS x
+    FROM public.prayers p
+    WHERE p.event_id = v_event_id AND p.participant_id = p_participant_id
+    ORDER BY p.seq DESC
+    LIMIT 20
+  ) t;
+
+  RETURN jsonb_build_object(
+    'items', v_items,
+    'page_sec', COALESCE((v_settings->>'prayer_page_sec')::INTEGER, 5),
+    'repeat', COALESCE((v_settings->>'prayer_repeat')::BOOLEAN, true),
+    'playing', COALESCE((v_settings->>'prayer_playing')::BOOLEAN, true)
+      AND (v_settings->>'display_mode') IN ('live', 'prayer_full')
+  );
+END;
+$$;
+
 -- heartbeat: 폰이 Supabase에 직접 호출 (anon). 공개 행사 정보(접수 오픈 여부 등)를 함께 반환
 -- 기존 참가자만 갱신, 20초 이내 재호출은 UPDATE 생략
 DROP FUNCTION IF EXISTS public.touch_participant(TEXT, UUID);
@@ -795,6 +850,9 @@ BEGIN
     'prayer_max_len', (v_settings->>'prayer_max_len')::INTEGER,
     'chat_max_len', (v_settings->>'chat_max_len')::INTEGER,
     'amen_enabled', COALESCE((v_settings->>'amen_enabled')::BOOLEAN, true),
+    'slogan_label', COALESCE(v_settings->>'slogan_label', ''),
+    'slogan_highlight', COALESCE(v_settings->>'slogan_highlight', ''),
+    'slogan_verse', COALESCE(v_settings->>'slogan_verse', ''),
     'registered', v_registered
   );
 END;
@@ -1397,7 +1455,7 @@ BEGIN
         'detect_flags', 'prayer_display_status_for', 'consent_participant', 'submit_prayer', 'submit_chat',
         'touch_participant', 'approve_items', 'hide_items', 'delete_items', 'block_participant',
         'set_display_cursor', 'update_event_settings', 'get_stats', 'purge_event_data', 'purge_expired_events',
-        'get_display_queue', 'get_display_state', 'sync_prayer_card', 'amen_prayer', 'get_prayer_wall'
+        'get_display_queue', 'get_display_state', 'sync_prayer_card', 'amen_prayer', 'get_prayer_wall', 'get_my_prayers'
       )
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.sig);
@@ -1407,6 +1465,7 @@ END $$;
 GRANT EXECUTE ON FUNCTION public.touch_participant(TEXT, UUID) TO anon;
 GRANT EXECUTE ON FUNCTION public.amen_prayer(TEXT, UUID, BIGINT) TO anon;
 GRANT EXECUTE ON FUNCTION public.get_prayer_wall(UUID, BIGINT, BIGINT, BOOLEAN, BOOLEAN) TO anon;
+GRANT EXECUTE ON FUNCTION public.get_my_prayers(TEXT, UUID) TO anon;
 
 -- RLS: prayer_cards만 anon SELECT (LED에 나가는 것과 같은 정보: 표시 이름·내용·시각·공감 수)
 ALTER TABLE public.prayer_cards ENABLE ROW LEVEL SECURITY;

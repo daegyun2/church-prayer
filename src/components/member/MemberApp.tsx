@@ -5,7 +5,10 @@ import { ChatPanel } from '@/components/member/ChatPanel';
 import { ConsentGate } from '@/components/member/ConsentGate';
 import { LogoMark, PencilIcon } from '@/components/member/icons';
 import { PrayerComposer } from '@/components/member/PrayerComposer';
+import { MyPrayers } from '@/components/member/MyPrayers';
+import { PrayerCardSheet } from '@/components/member/PrayerCardSheet';
 import { PrayerWall } from '@/components/member/PrayerWall';
+import type { MyPrayer } from '@/lib/member/myPrayers';
 import { messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, resumeAfterConsent, useOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, getOrCreateDeviceId, readStorage, writeStorage } from '@/lib/member/storage';
@@ -19,6 +22,7 @@ export function MemberApp() {
   const [consented, setConsented] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<'send' | 'wall'>('send');
+  const [cardPrayer, setCardPrayer] = useState<MyPrayer | null>(null);
 
   useEffect(() => {
     setDeviceId(getOrCreateDeviceId());
@@ -134,6 +138,7 @@ export function MemberApp() {
             maxLen={info?.prayer_max_len ?? 500}
             onNeedConsent={needConsent}
           />
+          <MyPrayers deviceId={deviceId} onSaveImage={setCardPrayer} />
           <ChatPanel
             eventId={info?.event_id ?? null}
             deviceId={deviceId}
@@ -152,6 +157,7 @@ export function MemberApp() {
           onToast={setToast}
         />
       )}
+      {cardPrayer && <PrayerCardSheet prayer={cardPrayer} name={name} info={info ?? null} onClose={() => setCardPrayer(null)} />}
 
       {toast && (
         <div

@@ -24,6 +24,9 @@ export interface PublicEventInfo {
   chat_max_len: number;
   registered?: boolean | null; // 이 기기가 서버에 동의한 참가자로 있는지 (기기 ID를 보냈을 때만)
   amen_enabled?: boolean; // '함께 기도합니다' 켜짐 (관리자가 끌 수 있음)
+  slogan_label?: string; // 2027년 표어 (기도카드 이미지용)
+  slogan_highlight?: string;
+  slogan_verse?: string;
 }
 
 export interface FeedItem {
@@ -146,4 +149,29 @@ export async function amenPrayer(eventSlug: string, participantId: string, praye
   });
   if (!res.ok) throw new Error(`amen ${res.status}`);
   return (await res.json()) as AmenResult;
+}
+
+// ---------------------------------------------------------------------
+// 나의 기도 순서 (D) — 내용 없이 상태만. STABLE RPC GET
+// ---------------------------------------------------------------------
+export type MyPrayerState = 'pending' | 'waiting' | 'displayed' | 'private' | 'hidden';
+export interface MyPrayerStatus {
+  seq: number;
+  state: MyPrayerState;
+  ahead: number | null;
+}
+export interface MyPrayersResult {
+  items: MyPrayerStatus[];
+  page_sec: number;
+  repeat: boolean;
+  playing: boolean;
+}
+
+export async function fetchMyPrayers(eventSlug: string, participantId: string): Promise<MyPrayersResult> {
+  const url =
+    `${PUBLIC_SUPABASE_URL}/rest/v1/rpc/get_my_prayers?p_event_slug=${encodeURIComponent(eventSlug)}` +
+    `&p_participant_id=${encodeURIComponent(participantId)}&${KEY_PARAM}`;
+  const res = await fetchWithTimeout(url, {});
+  if (!res.ok) throw new Error(`my ${res.status}`);
+  return (await res.json()) as MyPrayersResult;
 }

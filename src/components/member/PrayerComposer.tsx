@@ -8,6 +8,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { CheckCircleIcon, CloudOffIcon, MonitorIcon } from '@/components/member/icons';
 import { Segmented } from '@/components/member/Segmented';
 import { StepNumber } from '@/components/member/StepNumber';
+import { addMyPrayer } from '@/lib/member/myPrayers';
 import { messageForCode } from '@/lib/member/messages';
 import { submitViaOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, newUuid, readStorage, writeStorage } from '@/lib/member/storage';
@@ -84,7 +85,15 @@ function PrayerComposerImpl({
     setSending(true);
     setError(null);
     const snapshot = { content: text.trim(), nameChoice, contentChoice };
-    const outcome = await submitViaOutbox('prayer', newUuid(), {
+    const requestId = newUuid();
+    addMyPrayer({
+      id: requestId,
+      content: text.trim(),
+      namePublic: nameChoice === 'public',
+      contentPublic: contentChoice === 'public',
+      at: Date.now(),
+    });
+    const outcome = await submitViaOutbox('prayer', requestId, {
       participantId: deviceId,
       name,
       content: text,

@@ -59,7 +59,7 @@ function PrayerWallImpl({
   );
 
   return (
-    <section aria-labelledby="wall-title" className="py-section">
+    <section aria-labelledby="wall-title" className="scroll-mt-20 py-section">
       <h2 id="wall-title" className="text-section font-bold text-ink">
         함께 기도해요
       </h2>
