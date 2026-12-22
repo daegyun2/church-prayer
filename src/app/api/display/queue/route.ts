@@ -29,6 +29,7 @@ export async function GET(request: NextRequest) {
     .map((s) => Number(s))
     .filter((n) => Number.isSafeInteger(n) && n > 0)
     .slice(0, 300);
+  const tail = params.get('tail') === '1'; // 채팅: 최신 N개만 (밀리면 최신 위주)
 
   try {
     const result = await callRpc<{ items: unknown[]; valid: number[] } | null>('get_display_queue', {
@@ -37,6 +38,7 @@ export async function GET(request: NextRequest) {
       p_after: after,
       p_limit: limit,
       p_check: check,
+      p_tail: tail,
     });
     if (!result) return jsonError('event_not_found', 404);
     return jsonOk({ items: result.items, valid: result.valid, hasMore: result.items.length >= limit });

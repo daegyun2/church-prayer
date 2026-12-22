@@ -1,24 +1,34 @@
 'use client';
 
-// 본당 LED 송출 화면 (CLAUDE.md 5-2)
-// 상단: 로고·행사명·표어 / 중앙 70%: 기도제목 / 오른쪽 30%: 채팅 / 하단: 접수 건수
-// 모드: guide(접속 안내) | live | prayer_full(합심기도) | closing(마무리)
+// 본당 LED 송출 화면 (CLAUDE.md 5-2, 시안 docs/design/pastor-main.png · pastor-live.png)
+// 모드: guide(접속 안내) | live(기도 카드 + 기도의 나무 + 응원댓글) | prayer_full(합심기도: 기도 카드 크게) | closing(마무리)
+// - 기도제목: 카드 4장씩 pageSec초마다, 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
+// - 응원댓글: 최신 위주 (밀린 것은 건너뜀)
+// - 기도의 나무: 승인된 기도 1건 = 불빛 1개
 
-import { captionLine, churchName, eventTitle, tabTitle, yearEvent } from '@/lib/eventText';
+import { tabTitle } from '@/lib/eventText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { QrSvg } from '@/components/display/QrSvg';
-import { ScrollTicker } from '@/components/display/ScrollTicker';
+import { ChatStream } from '@/components/display/ChatStream';
+import { BottomBar, ClosingScreen, GlassPanel, GuideScreen, PanelIcons, treePreview } from '@/components/display/DisplayScreens';
+import { PrayerCards } from '@/components/display/PrayerCards';
+import { PrayerTree } from '@/components/display/PrayerTree';
+import { Grass, Sky } from '@/components/display/Scenery';
 import { Stage } from '@/components/display/Stage';
+import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
 import { isEventActive, useSignals } from '@/lib/display/useSignals';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
-const HEADER_H = 150;
-const FOOTER_H = 90;
 const CURSOR_FLUSH_MS = 2000;
 const SAFETY_RELOAD_MS = 15_000;
+
+// 실시간 화면 배치 (1920×1080)
+const PANEL_Y = 34;
+const PANEL_H = 800;
+const LIVE_PANEL_W = 772;
+const FULL_PANEL_W = 1240;
 
 async function fetchState(): Promise<DisplayState | null> {
   try {
@@ -69,19 +79,18 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const s = state.settings;
   const mode = s.display_mode;
 
-  // 브라우저 탭 제목: "{title} · {church_name}"
   useEffect(() => {
     document.title = tabTitle(state);
   }, [state]);
 
   // 기도/채팅 각각 독립 대기열 (첫 커서는 서버 저장값 → 새로고침해도 이어서 송출)
-  const prayerOnScreen = useRef<() => number[]>(() => []);
-  const chatOnScreen = useRef<() => number[]>(() => []);
+  const prayerOnScreen = useRef<number[]>([]);
+  const chatOnScreen = useRef<number[]>([]);
   const prayerFeeder = useMemo(
-    () => new QueueFeeder('prayer', initial.prayer_cursor, () => prayerOnScreen.current(), initial.prayer_resume ?? null),
+    () => new QueueFeeder('prayer', initial.prayer_cursor, () => prayerOnScreen.current, initial.prayer_resume ?? null),
     [initial.prayer_cursor, initial.prayer_resume]
   );
-  const chatFeeder = useMemo(() => new QueueFeeder('chat', initial.chat_cursor, () => chatOnScreen.current()), [initial.chat_cursor]);
+  const chatTail = useMemo(() => new ChatTail(() => chatOnScreen.current), []);
 
   useEffect(() => {
     prayerFeeder.setRepeat(s.prayer_repeat);
@@ -90,15 +99,15 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   // 첫 로드 + 안전망 재조회
   useEffect(() => {
     void prayerFeeder.init();
-    void chatFeeder.init();
+    void chatTail.load();
     const t = setInterval(() => {
       void prayerFeeder.loadFresh();
-      void chatFeeder.loadFresh();
+      void chatTail.load();
     }, SAFETY_RELOAD_MS);
     return () => clearInterval(t);
-  }, [prayerFeeder, chatFeeder]);
+  }, [prayerFeeder, chatTail]);
 
-  // 신호 → 재조회 (같은 종류는 0.7초에 1번으로 묶음, 접수 건수는 3초에 1번)
+  // 신호 → 재조회 (같은 종류는 0.7초에 1번으로 묶음, 접수 건수·나무는 3초에 1번)
   const throttles = useMemo(() => {
     const refreshState = async () => {
       const next = await fetchState();
@@ -106,22 +115,18 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
     };
     return {
       prayers: throttle(() => void prayerFeeder.loadFresh(), 700),
-      chats: throttle(() => void chatFeeder.loadFresh(), 700),
+      chats: throttle(() => void chatTail.load(), 700),
       settings: throttle(() => void refreshState(), 500),
       counts: throttle(() => void refreshState(), 3000),
     };
-  }, [prayerFeeder, chatFeeder]);
-  useEffect(
-    () => () => Object.values(throttles).forEach((t) => t.cancel()),
-    [throttles]
-  );
+  }, [prayerFeeder, chatTail]);
+  useEffect(() => () => Object.values(throttles).forEach((t) => t.cancel()), [throttles]);
 
   const onSignal = useCallback(
     (id: 'prayers' | 'chats' | 'settings') => {
       if (id === 'settings') {
         throttles.settings.call();
-        // 비공개 표시 방식 변경 등으로 대기열 구성이 바뀔 수 있음
-        throttles.prayers.call();
+        throttles.prayers.call(); // 비공개 표시 방식 변경 등으로 대기열 구성이 바뀔 수 있음
       } else {
         throttles[id].call();
         throttles.counts.call();
@@ -131,9 +136,9 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   );
   const { connected } = useSignals(onSignal, isEventActive(s));
 
-  // 송출 커서 보고 (2초마다)
-  // - cursor: 끝까지 보인 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
-  // - resume(기도만): 화면 위로 지나간 마지막 항목 → 새로고침하면 그다음부터 다시 보여 줌 (반복 중엔 뒤로 갈 수 있음)
+  // 송출 위치 보고 (2초마다)
+  // - cursor: 화면에 올라간 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
+  // - resume(기도만): 다음 화면으로 넘어가며 지나간 마지막 항목 → 새로고침하면 그다음부터 다시 (반복 중엔 뒤로 갈 수 있음)
   const shownMax = useRef({ prayer: initial.prayer_cursor, chat: initial.chat_cursor });
   const sentMax = useRef({ prayer: initial.prayer_cursor, chat: initial.chat_cursor });
   const prayerResume = useRef<number | null>(initial.prayer_resume ?? null);
@@ -167,196 +172,78 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const onPrayerShown = useCallback((e: FeedEntry) => {
     shownMax.current.prayer = Math.max(shownMax.current.prayer, e.seq);
   }, []);
-  const onChatShown = useCallback((e: FeedEntry) => {
-    shownMax.current.chat = Math.max(shownMax.current.chat, e.seq);
+  const onChatShown = useCallback((seq: number) => {
+    shownMax.current.chat = Math.max(shownMax.current.chat, seq);
   }, []);
 
   useWakeLock(true);
 
-  const tickersActive = mode === 'live' || mode === 'prayer_full';
+  const icons = PanelIcons();
+  const cardsActive = mode === 'live' || mode === 'prayer_full';
   const chatShown = mode === 'live' && s.chat_visible;
-
-  const renderPrayer = useCallback(
-    (e: FeedEntry) => (
-      <article>
-        <div className="font-semibold text-warm-300" style={{ fontSize: Math.round(s.prayer_font_px * 0.62) }}>
-          {e.name}
-        </div>
-        <p className={`prewrap mt-2 ${e.private ? 'text-warm-300' : 'text-warm-50'}`} style={{ fontSize: s.prayer_font_px, lineHeight: 1.5 }}>
-          {e.content}
-        </p>
-      </article>
-    ),
-    [s.prayer_font_px]
-  );
-  const renderChat = useCallback(
-    (e: FeedEntry) => (
-      <div style={{ fontSize: s.chat_font_px, lineHeight: 1.4 }}>
-        <span className="mr-3 font-bold text-warm-300">{e.name}</span>
-        <span className="prewrap text-warm-50">{e.content}</span>
-      </div>
-    ),
-    [s.chat_font_px]
-  );
-
-  // 화면에 붙어 있는 항목 seq (ScrollTicker가 갱신) → 공급기가 숨김 여부 확인에 사용
-  const prayerSeqs = useRef<number[]>([]);
-  const chatSeqs = useRef<number[]>([]);
-  prayerOnScreen.current = () => prayerSeqs.current;
-  chatOnScreen.current = () => chatSeqs.current;
+  const full = mode === 'prayer_full';
+  const panelW = full ? FULL_PANEL_W : LIVE_PANEL_W;
+  const cardFont = Math.round(s.prayer_font_px * (full ? 0.86 : 0.72));
+  const innerH = PANEL_H - 152 - 54;
 
   return (
     <>
       <Stage>
-        <Header state={state} />
+        {(mode === 'live' || mode === 'prayer_full') && (
+          <>
+            <Sky variant="night" glowX={full ? 1590 : 960} />
+            <Grass top={846} height={60} />
 
-        <div className="absolute inset-x-0 flex" style={{ top: HEADER_H, height: 1080 - HEADER_H - FOOTER_H }}>
-          <section
-            className="h-full px-16"
-            style={{ width: chatShown ? '70%' : '100%' }}
-            aria-label="기도제목"
-          >
-            <ScrollTicker
-              feeder={prayerFeeder}
-              speed={s.prayer_speed}
-              playing={tickersActive && s.prayer_playing}
-              gap={72}
-              renderItem={renderPrayer}
-              onShown={onPrayerShown}
-              onExit={onPrayerExit}
-              seqsRef={prayerSeqs}
-              emptyText="기도제목을 기다리고 있습니다"
-            />
-          </section>
-          <section
-            className="h-full border-l border-night-700 bg-night-950/50 px-10"
-            style={{ width: '30%', display: chatShown ? 'block' : 'none' }}
-            aria-label="응원 채팅"
-          >
-            <ScrollTicker
-              feeder={chatFeeder}
-              speed={s.chat_speed}
-              playing={chatShown && s.chat_playing}
-              gap={24}
-              catchUp
-              renderItem={renderChat}
-              onShown={onChatShown}
-              seqsRef={chatSeqs}
-              emptyText="응원을 기다립니다"
-            />
-          </section>
-        </div>
+            <GlassPanel x={34} y={PANEL_Y} w={panelW} h={PANEL_H} icon={icons.prayer} titleWhite={full ? '합심' : '실시간'} titleYellow="기도제목">
+              <PrayerCards
+                feeder={prayerFeeder}
+                playing={cardsActive && s.prayer_playing}
+                pageSec={s.prayer_page_sec}
+                fontPx={cardFont}
+                width={panelW - 56}
+                height={innerH}
+                onShown={onPrayerShown}
+                onExit={onPrayerExit}
+                seqsRef={prayerOnScreen}
+                emptyText="기도제목을 기다리고 있습니다"
+              />
+            </GlassPanel>
 
-        <Footer prayers={state.counts.prayers} chats={state.counts.chats} />
+            <div style={{ display: chatShown ? 'block' : 'none' }}>
+              <GlassPanel x={1920 - 34 - LIVE_PANEL_W} y={PANEL_Y} w={LIVE_PANEL_W} h={PANEL_H} icon={icons.chat} titleWhite="실시간" titleYellow="응원댓글">
+                <ChatStream
+                  tail={chatTail}
+                  playing={chatShown && s.chat_playing}
+                  fontPx={s.chat_font_px}
+                  height={innerH}
+                  onShown={onChatShown}
+                  seqsRef={chatOnScreen}
+                />
+              </GlassPanel>
+            </div>
 
-        {mode === 'guide' && <GuideMode state={state} />}
-        {mode === 'closing' && <ClosingMode state={state} />}
+            {/* 기도의 나무 (패널 사이 가운데, 합심기도에서는 오른쪽 크게). 패널 위에 그려 불빛이 가리지 않게 */}
+            <div className="absolute" style={full ? { left: 1590 - 290, top: 868 - 580 } : { left: 960 - 165, top: 862 - 330 }}>
+              <PrayerTree
+                size={full ? 580 : 330}
+                lit={treePreview() ?? state.counts.approved}
+                every={s.tree_branch_every}
+                fullAt={s.tree_full_at}
+                lightScale={full ? 1.4 : 2.1}
+              />
+            </div>
 
-        {!connected && (
-          <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="서버 연결 재시도 중" />
+            <BottomBar state={state} />
+          </>
         )}
+
+        {mode === 'guide' && <GuideScreen state={state} />}
+        {mode === 'closing' && <ClosingScreen state={state} />}
+
+        {!connected && <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="서버 연결 재시도 중" />}
       </Stage>
       <FullscreenButton />
     </>
-  );
-}
-
-function Logo() {
-  const [ok, setOk] = useState(true);
-  if (!ok) return null;
-  // 로고는 public/brand/logo.png 교체 방식 (없으면 텍스트만)
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/brand/logo.png" alt="" className="h-[88px] w-auto" onError={() => setOk(false)} />;
-}
-
-/** 상단: 왼쪽 위 "{church_name} {year} {event_name}" / 큰 세리프 제목(title) / 금색 표어(slogan) */
-function Header({ state }: { state: DisplayState }) {
-  return (
-    <header className="absolute inset-x-0 top-0 flex items-center gap-8 border-b border-night-700 px-16" style={{ height: HEADER_H }}>
-      <Logo />
-      <div className="min-w-0 flex-1">
-        <div className="text-[24px] font-semibold leading-tight text-warm-300">
-          {churchName(state)} {yearEvent(state)}
-        </div>
-        <div className="flex min-w-0 items-baseline gap-8">
-          <div className="shrink-0 font-serif text-[50px] font-bold leading-tight text-warm-50">{eventTitle(state)}</div>
-          {state.slogan && <div className="truncate text-[32px] font-semibold text-warm-400">{state.slogan}</div>}
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function Footer({ prayers, chats }: { prayers: number; chats: number }) {
-  return (
-    <footer
-      className="absolute inset-x-0 bottom-0 flex items-center justify-end gap-14 border-t border-night-700 px-16 text-[30px] text-warm-100"
-      style={{ height: FOOTER_H }}
-    >
-      <span>
-        기도제목 <b className="font-bold text-warm-50">{prayers.toLocaleString('ko-KR')}</b>건
-      </span>
-      <span>
-        응원 <b className="font-bold text-warm-50">{chats.toLocaleString('ko-KR')}</b>건
-      </span>
-    </footer>
-  );
-}
-
-function GuideMode({ state }: { state: DisplayState }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => setUrl(`${window.location.origin}/`), []);
-  return (
-    <div className="absolute inset-0 flex items-center justify-center gap-28 bg-night-900 px-24">
-      <div className="rounded-3xl bg-warm-50 p-6">{url && <QrSvg text={url} size={520} />}</div>
-      <div className="max-w-[860px]">
-        <div className="text-[32px] font-semibold text-warm-300">{captionLine(state)}</div>
-        <h1 className="mt-2 font-serif text-[76px] font-bold leading-tight text-warm-50">{eventTitle(state)}</h1>
-        {state.slogan && <p className="mt-3 text-[40px] font-semibold text-warm-400">{state.slogan}</p>}
-        <ol className="mt-12 space-y-6 text-[44px] leading-snug text-warm-50">
-          <li>
-            <b className="mr-4 text-warm-300">1</b>휴대폰 카메라로 QR 코드를 비춰 주세요
-          </li>
-          <li>
-            <b className="mr-4 text-warm-300">2</b>이름을 한 번만 적어 주세요
-          </li>
-          <li>
-            <b className="mr-4 text-warm-300">3</b>기도제목과 응원을 보내 주세요
-          </li>
-        </ol>
-        <p className="mt-12 text-[34px] text-warm-300">{url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</p>
-      </div>
-    </div>
-  );
-}
-
-function ClosingMode({ state }: { state: DisplayState }) {
-  const stat = (label: string, value: number, unit: string) => (
-    <div className="text-center">
-      <div className="text-[36px] text-warm-300">{label}</div>
-      <div className="mt-2 text-[120px] font-bold leading-none text-warm-50">
-        {value.toLocaleString('ko-KR')}
-        <span className="ml-2 text-[48px] font-semibold text-warm-300">{unit}</span>
-      </div>
-    </div>
-  );
-  return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center bg-night-900 px-24">
-      <div className="text-[34px] font-semibold text-warm-300">{yearEvent(state)}</div>
-      <h1 className="mt-2 font-serif text-[64px] font-bold text-warm-50">{eventTitle(state)}</h1>
-      {state.slogan && <p className="mt-3 text-[38px] font-semibold text-warm-400">{state.slogan}</p>}
-      <div className="mt-20 flex gap-32">
-        {stat('함께한 성도', state.counts.participants, '명')}
-        {stat('기도제목', state.counts.prayers, '건')}
-        {stat('응원 메시지', state.counts.chats, '건')}
-      </div>
-      <p className="prewrap mt-24 max-w-[1500px] text-center font-serif text-[52px] font-bold leading-snug text-warm-50">
-        {state.closing_message}
-      </p>
-      <div className="absolute inset-x-0 bottom-12 text-center text-[30px] text-warm-300">
-        {churchName(state)} · {eventTitle(state)}
-      </div>
-    </div>
   );
 }
 

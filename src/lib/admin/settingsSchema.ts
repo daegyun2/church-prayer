@@ -5,7 +5,8 @@ type Rule =
   | { type: 'enum'; values: readonly string[] }
   | { type: 'int'; min: number; max: number }
   | { type: 'dateOrNull' }
-  | { type: 'text'; max: number };
+  | { type: 'text'; max: number }
+  | { type: 'textOrEmpty'; max: number };
 
 export const SETTINGS_RULES: Record<string, Rule> = {
   prayer_open: { type: 'bool' },
@@ -26,6 +27,13 @@ export const SETTINGS_RULES: Record<string, Rule> = {
   retention_until: { type: 'dateOrNull' },
   event_name: { type: 'text', max: 30 },
   church_name: { type: 'text', max: 30 },
+  slogan_label: { type: 'textOrEmpty', max: 30 },
+  slogan_highlight: { type: 'textOrEmpty', max: 40 },
+  slogan_verse: { type: 'textOrEmpty', max: 30 },
+  church_tagline: { type: 'textOrEmpty', max: 40 },
+  prayer_page_sec: { type: 'int', min: 3, max: 30 },
+  tree_branch_every: { type: 'int', min: 1, max: 500 },
+  tree_full_at: { type: 'int', min: 1, max: 1200 },
 };
 
 export const META_LIMITS = { title: 60, slogan: 80, closing_message: 300 } as const;
@@ -52,11 +60,14 @@ export function validateSettingsPatch(input: unknown): Record<string, unknown> |
       case 'text':
         if (typeof value !== 'string' || value.trim().length < 1 || value.trim().length > rule.max) return null;
         break;
+      case 'textOrEmpty':
+        if (typeof value !== 'string' || value.trim().length > rule.max) return null;
+        break;
     }
     out[key] =
       rule.type === 'dateOrNull' && value
         ? new Date(value as string).toISOString()
-        : rule.type === 'text'
+        : rule.type === 'text' || rule.type === 'textOrEmpty'
           ? (value as string).trim()
           : value;
   }

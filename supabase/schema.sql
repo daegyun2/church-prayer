@@ -24,7 +24,11 @@ AS $$
     "prayer_repeat": true,
     "prayer_max_len": 500, "chat_max_len": 100,
     "retention_until": null,
-    "event_name": "송구영신예배", "church_name": "첨단겨자씨교회"
+    "event_name": "송구영신예배", "church_name": "첨단겨자씨교회",
+    "slogan_label": "2027년 표어", "slogan_highlight": "복음의 능력", "slogan_verse": "(롬 1:16)",
+    "church_tagline": "예수님의 생명이 약동하는",
+    "prayer_page_sec": 5,
+    "tree_branch_every": 50, "tree_full_at": 300
   }'::jsonb
 $$;
 
@@ -911,12 +915,13 @@ BEGIN
   -- 10초 캐시: 관리자 여러 명·LED가 5초마다 불러도 집계는 10초에 1번 (2026-12-22)
   SELECT data INTO v_result FROM public.stats_cache
   WHERE event_id = v_event_id AND computed_at > NOW() - INTERVAL '10 seconds';
-  IF FOUND THEN RETURN v_result; END IF;
+  IF FOUND AND v_result ? 'prayers_approved' THEN RETURN v_result; END IF;
 
   SELECT jsonb_build_object(
     'online_now', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND last_seen_at > NOW() - INTERVAL '120 seconds'),
     'participants_total', (SELECT count(*) FROM public.participants WHERE event_id = v_event_id AND consented_at IS NOT NULL),
     'prayers_total', p.total, 'prayer_authors', p.authors,
+    'prayers_approved', p.approved,
     'prayers_displayed', p.displayed, 'prayers_waiting', p.waiting,
     'prayers_pending', p.pending, 'prayers_skipped', p.skipped, 'prayers_hidden', p.hidden,
     'chats_total', c.total, 'chat_authors', c.authors,
@@ -927,6 +932,7 @@ BEGIN
     SELECT
       count(*) FILTER (WHERE status <> 'deleted') AS total,
       count(DISTINCT participant_id) FILTER (WHERE status <> 'deleted') AS authors,
+      count(*) FILTER (WHERE status = 'approved') AS approved,
       count(*) FILTER (WHERE status = 'approved' AND display_status = 'displayed') AS displayed,
       count(*) FILTER (WHERE status = 'approved' AND display_status = 'waiting') AS waiting,
       count(*) FILTER (WHERE status = 'pending') AS pending,
@@ -1008,12 +1014,14 @@ $$;
 -- ---------------------------------------------------------------------
 -- 송출 대기열/반복 목록 + 화면에 떠 있는 항목의 유효성 확인
 -- p_after: 이 approved_seq 이후 항목, p_check: 화면에 있는 항목 seq들 → 아직 송출 가능한 것만 valid로 반환
+DROP FUNCTION IF EXISTS public.get_display_queue(TEXT, TEXT, BIGINT, INTEGER, BIGINT[]);
 CREATE OR REPLACE FUNCTION public.get_display_queue(
   p_event_slug TEXT,
   p_kind TEXT,
   p_after BIGINT,
   p_limit INTEGER DEFAULT 50,
-  p_check BIGINT[] DEFAULT '{}'
+  p_check BIGINT[] DEFAULT '{}',
+  p_tail BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1043,7 +1051,8 @@ BEGIN
           WHEN p.content_public THEN p.content
           ELSE CASE WHEN p.name_public THEN p.author_name || '님의 기도제목이 올려졌습니다' ELSE '익명의 기도제목이 올려졌습니다' END
         END,
-        'private', NOT p.content_public
+        'private', NOT p.content_public,
+        'at', p.created_at
       ) AS x
       FROM public.prayers p
       WHERE p.event_id = v_event_id
@@ -1068,13 +1077,15 @@ BEGIN
       SELECT jsonb_build_object(
         'seq', c.approved_seq,
         'name', CASE WHEN c.name_public THEN c.author_name ELSE '익명' END,
-        'content', c.content
+        'content', c.content,
+        'at', c.created_at
       ) AS x
       FROM public.chats c
       WHERE c.event_id = v_event_id
         AND c.status = 'visible'
         AND c.approved_seq > COALESCE(p_after, 0)
-      ORDER BY c.approved_seq
+      -- p_tail: 최신 N개 (밀린 채팅은 건너뛰고 최신 위주로 보여 줌)
+      ORDER BY CASE WHEN p_tail THEN -c.approved_seq ELSE c.approved_seq END
       LIMIT v_limit
     ) q;
 
@@ -1131,7 +1142,14 @@ BEGIN
       'chat_speed', v_settings->'chat_speed',
       'prayer_repeat', v_settings->'prayer_repeat',
       'prayer_open', v_settings->'prayer_open',
-      'chat_open', v_settings->'chat_open'
+      'chat_open', v_settings->'chat_open',
+      'slogan_label', v_settings->'slogan_label',
+      'slogan_highlight', v_settings->'slogan_highlight',
+      'slogan_verse', v_settings->'slogan_verse',
+      'church_tagline', v_settings->'church_tagline',
+      'prayer_page_sec', v_settings->'prayer_page_sec',
+      'tree_branch_every', v_settings->'tree_branch_every',
+      'tree_full_at', v_settings->'tree_full_at'
     ),
     'prayer_cursor', COALESCE(v_state.prayer_cursor, 0),
     'prayer_resume', v_state.prayer_resume,
@@ -1139,6 +1157,7 @@ BEGIN
     'counts', jsonb_build_object(
       'participants', v_stats->'participants_total',
       'prayers', v_stats->'prayers_total',
+      'approved', COALESCE(v_stats->'prayers_approved', '0'::jsonb),
       'chats', v_stats->'chats_total'
     )
   );
@@ -1222,12 +1241,12 @@ ALTER TABLE public.realtime_signals REPLICA IDENTITY DEFAULT;
 -- 8. 시드: 행사 1개 (slug는 NEXT_PUBLIC_EVENT_SLUG와 같아야 함)
 -- ---------------------------------------------------------------------
 INSERT INTO public.events (slug, title, year, slogan, closing_message)
-VALUES ('newyear-2026', '복음의 빛, 기도의 빛', 2026, '[올해 교회 표어]', '함께 기도해 주셔서 감사합니다. 새해에도 주님의 은혜가 가득하시길 축복합니다.')
+VALUES ('newyear-2026', '복음의 빛, 기도의 빛', 2026, '복음의 능력이 나타나는 교회!', '함께 기도해 주셔서 감사합니다. 새해에도 주님의 은혜가 가득하시길 축복합니다.')
 ON CONFLICT (slug) DO NOTHING;
 
 -- 개발·테스트 전용 행사 (로컬 개발, Vercel Preview, 자동 검증). 실제 행사 데이터와 섞이지 않게 분리
 INSERT INTO public.events (slug, title, year, slogan, closing_message, settings)
-VALUES ('dev', '복음의 빛, 기도의 빛', 2026, '[올해 교회 표어]', '함께 기도해 주셔서 감사합니다. (개발용 행사)',
+VALUES ('dev', '복음의 빛, 기도의 빛', 2026, '복음의 능력이 나타나는 교회!', '함께 기도해 주셔서 감사합니다. (개발용 행사)',
         public.default_event_settings() || '{"prayer_open": true, "chat_open": true, "event_name": "송구영신예배 (개발)"}'::jsonb)
 ON CONFLICT (slug) DO NOTHING;
 

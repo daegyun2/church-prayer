@@ -84,8 +84,8 @@ export function DisplayControls({
             <OnOff label="기도제목 송출" value={s.prayer_playing} onLabel="재생" offLabel="일시정지" disabled={busy} onChange={(v) => onPatch({ prayer_playing: v })} />
             <OnOff label="기도제목 반복 송출" value={s.prayer_repeat} onLabel="반복" offLabel="한 번만" disabled={busy} onChange={(v) => onPatch({ prayer_repeat: v })} />
             <div className="flex flex-wrap gap-6">
-              <Stepper label="기도 글자 크기" value={s.prayer_font_px} step={4} min={24} max={96} unit="px" onChange={(v) => onPatch({ prayer_font_px: v })} />
-              <Stepper label="기도 스크롤 속도" value={s.prayer_speed} step={5} min={5} max={300} unit="px/초" onChange={(v) => onPatch({ prayer_speed: v })} />
+              <Stepper label="기도 카드 글자 크기" value={s.prayer_font_px} step={4} min={24} max={96} unit="px" onChange={(v) => onPatch({ prayer_font_px: v })} />
+              <Stepper label="카드 넘김 (4장씩)" value={s.prayer_page_sec} step={1} min={3} max={30} unit="초" onChange={(v) => onPatch({ prayer_page_sec: v })} />
             </div>
           </div>
           <div className="flex flex-col gap-3">
@@ -93,7 +93,7 @@ export function DisplayControls({
             <OnOff label="채팅창" value={s.chat_visible} onLabel="표시" offLabel="숨김" disabled={busy} onChange={(v) => onPatch({ chat_visible: v })} />
             <div className="flex flex-wrap gap-6">
               <Stepper label="채팅 글자 크기" value={s.chat_font_px} step={2} min={18} max={64} unit="px" onChange={(v) => onPatch({ chat_font_px: v })} />
-              <Stepper label="채팅 스크롤 속도" value={s.chat_speed} step={10} min={5} max={300} unit="px/초" onChange={(v) => onPatch({ chat_speed: v })} />
+
             </div>
           </div>
         </div>

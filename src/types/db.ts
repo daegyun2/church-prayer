@@ -24,6 +24,13 @@ export interface EventSettings {
   retention_until: string | null;
   event_name: string; // 예: 송구영신예배
   church_name: string; // 예: 첨단겨자씨교회 (개인정보 수집 주체)
+  slogan_label: string;
+  slogan_highlight: string;
+  slogan_verse: string;
+  church_tagline: string;
+  prayer_page_sec: number;
+  tree_branch_every: number;
+  tree_full_at: number;
 }
 
 export interface EventRow {

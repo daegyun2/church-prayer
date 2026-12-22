@@ -72,6 +72,20 @@ export class QueueFeeder {
     }
   }
 
+  /** 한 화면에 다 못 넣은 항목을 순서 그대로 되돌림 (다음 화면 맨 앞) */
+  pushFront(entries: FeedEntry[]) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { repeat, ...item } = entries[i];
+      if (repeat) {
+        // replay(새로고침 전 화면)·반복 항목은 반복 목록 앞으로
+        if (item.seq > this.freshAfter) this.fresh.unshift(item);
+        else this.replay.unshift(item);
+      } else {
+        this.fresh.unshift(item);
+      }
+    }
+  }
+
   /** 대기 중인 새 항목 수 (채팅 따라잡기 속도 계산용) */
   backlog(): number {
     return this.fresh.length;

@@ -12,6 +12,14 @@ export interface DisplaySettings {
   prayer_repeat: boolean;
   prayer_open: boolean;
   chat_open: boolean;
+  // 2026-12-23 LED 개편
+  slogan_label: string; // 예: 2027년 표어
+  slogan_highlight: string; // 표어 중 금색으로 강조할 부분
+  slogan_verse: string; // 예: (롬 1:16)
+  church_tagline: string; // 예: 예수님의 생명이 약동하는
+  prayer_page_sec: number; // 기도 카드 한 화면(4장) 보여 주는 시간
+  tree_branch_every: number; // 불빛 몇 개마다 가지 하나가 빛나는지
+  tree_full_at: number; // 불빛 몇 개부터 나무 전체가 빛나는지
 }
 
 export interface DisplayState {
@@ -25,7 +33,7 @@ export interface DisplayState {
   prayer_cursor: number;
   prayer_resume: number | null; // 화면 위로 지나간 마지막 기도 (새로고침 시 여기부터 다시)
   chat_cursor: number;
-  counts: { participants: number; prayers: number; chats: number };
+  counts: { participants: number; prayers: number; approved: number; chats: number };
 }
 
 export interface QueueItem {
@@ -33,4 +41,6 @@ export interface QueueItem {
   name: string;
   content: string;
   private?: boolean;
+  at?: string; // 접수 시각 (ISO)
+  amen?: number; // '함께 기도합니다' 수
 }

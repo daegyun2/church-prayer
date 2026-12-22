@@ -56,3 +56,29 @@ details > summary::-webkit-details-marker {
     justify-content: center;
   }
 }
+
+/* ---------- LED 송출 화면 (/display) ---------- */
+/* 기도 카드 화면 전환: 짧게 떠오르기 */
+@keyframes led-fade-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.led-fade-in { animation: led-fade-in 0.7s ease-out both; }
+
+/* 새 응원댓글 */
+@keyframes led-chat-in {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.led-chat-in { animation: led-chat-in 0.5s ease-out both; }
+
+/* 기도의 나무: 새로 켜진 불빛 (크게 번쩍 → 제자리) */
+@keyframes tree-light-pop {
+  0% { opacity: 0; transform: scale(0.2); }
+  35% { opacity: 1; transform: scale(1.6); }
+  100% { opacity: 1; transform: scale(0.75); }
+}
+.tree-light-new { transform-box: view-box; animation: tree-light-pop 1.6s ease-out both; }
+
+/* LED 말풍선의 이모티콘 (윈도우 송출 PC) */
+.led-emoji { font-family: var(--font-pretendard), 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }

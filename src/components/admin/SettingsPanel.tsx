@@ -40,6 +40,7 @@ export function SettingsPanel({
           &apos;이름만 알림&apos;이면 내용 없이 &quot;OOO님의 기도제목이 올려졌습니다&quot;만 송출됩니다. 내용은 관리자만 봅니다.
         </p>
       </Panel>
+      <TreeSettings event={event} onPatch={onPatch} busy={busy} />
       <BannedWords />
       <BlockedUsers />
       <QrPanel />
@@ -65,7 +66,17 @@ function MetaForm({
   const [year, setYear] = useState(String(event.year));
   const [slogan, setSlogan] = useState(event.slogan);
   const [closing, setClosing] = useState(event.closing_message);
+  const [sloganLabel, setSloganLabel] = useState(event.settings.slogan_label);
+  const [sloganHighlight, setSloganHighlight] = useState(event.settings.slogan_highlight);
+  const [sloganVerse, setSloganVerse] = useState(event.settings.slogan_verse);
+  const [tagline, setTagline] = useState(event.settings.church_tagline);
   const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    setSloganLabel(event.settings.slogan_label);
+    setSloganHighlight(event.settings.slogan_highlight);
+    setSloganVerse(event.settings.slogan_verse);
+    setTagline(event.settings.church_tagline);
+  }, [event.settings.slogan_label, event.settings.slogan_highlight, event.settings.slogan_verse, event.settings.church_tagline]);
   useEffect(() => {
     setTitle(event.title);
     setYear(String(event.year));
@@ -85,6 +96,13 @@ function MetaForm({
             if (!churchName.trim() || !eventName.trim()) return;
             await onPatch({ church_name: churchName.trim(), event_name: eventName.trim() });
           }
+          const s = event.settings;
+          const textPatch: Partial<EventSettings> = {};
+          if (sloganLabel.trim() !== s.slogan_label) textPatch.slogan_label = sloganLabel.trim();
+          if (sloganHighlight.trim() !== s.slogan_highlight) textPatch.slogan_highlight = sloganHighlight.trim();
+          if (sloganVerse.trim() !== s.slogan_verse) textPatch.slogan_verse = sloganVerse.trim();
+          if (tagline.trim() !== s.church_tagline) textPatch.church_tagline = tagline.trim();
+          if (Object.keys(textPatch).length) await onPatch(textPatch);
           await onMeta({ title, year: Number(year), slogan, closing_message: closing });
           setSaved(true);
           setTimeout(() => setSaved(false), 2000);
@@ -106,9 +124,25 @@ function MetaForm({
           연도
           <input className={input} type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(e.target.value)} />
         </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          표어 머리말 (LED 왼쪽 위)
+          <input className={input} value={sloganLabel} maxLength={30} onChange={(e) => setSloganLabel(e.target.value)} placeholder="2027년 표어" />
+        </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
-          교회 표어 (큰 제목 아래 한 줄)
-          <input className={input} value={slogan} maxLength={80} onChange={(e) => setSlogan(e.target.value)} />
+          교회 표어
+          <input className={input} value={slogan} maxLength={80} onChange={(e) => setSlogan(e.target.value)} placeholder="복음의 능력이 나타나는 교회!" />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          표어 중 노란색으로 강조할 부분
+          <input className={input} value={sloganHighlight} maxLength={40} onChange={(e) => setSloganHighlight(e.target.value)} placeholder="복음의 능력" />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          성경 구절
+          <input className={input} value={sloganVerse} maxLength={30} onChange={(e) => setSloganVerse(e.target.value)} placeholder="(롬 1:16)" />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
+          교회 이름 위 소개 문구 (LED 아래)
+          <input className={input} value={tagline} maxLength={40} onChange={(e) => setTagline(e.target.value)} placeholder="예수님의 생명이 약동하는" />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">
           마무리 메시지 (마무리 모드)
@@ -335,6 +369,41 @@ function ExportPanel() {
         {link('/api/admin/export?scope=chat&format=csv', '채팅 CSV')}
       </div>
       <p className="mt-2 text-[14px] text-ink-sub">검색 결과만 받으려면 &apos;전체 목록&apos; 탭에서 필터를 적용한 뒤 &apos;이 결과 엑셀&apos;을 누르세요. 삭제한 글은 빠집니다.</p>
+    </Panel>
+  );
+}
+
+/** 기도의 나무 기준 숫자 (LED 가운데 나무) */
+function TreeSettings({ event, onPatch, busy }: { event: AdminEvent; onPatch: (patch: Partial<EventSettings>) => void; busy: boolean }) {
+  const [every, setEvery] = useState(String(event.settings.tree_branch_every));
+  const [fullAt, setFullAt] = useState(String(event.settings.tree_full_at));
+  useEffect(() => {
+    setEvery(String(event.settings.tree_branch_every));
+    setFullAt(String(event.settings.tree_full_at));
+  }, [event.settings.tree_branch_every, event.settings.tree_full_at]);
+  const e = Number(every);
+  const f = Number(fullAt);
+  const valid = Number.isInteger(e) && e >= 1 && e <= 500 && Number.isInteger(f) && f >= 1 && f <= 1200;
+  const changed = e !== event.settings.tree_branch_every || f !== event.settings.tree_full_at;
+  return (
+    <Panel title="기도의 나무">
+      <p className="mb-3 text-[14px] text-ink-sub">
+        승인된 기도 1건마다 불빛이 하나 켜집니다. 아래 숫자만큼 모이면 가지 하나 전체가, 전체 기준을 넘으면 나무 전체가 빛납니다 (가지는 6개).
+        LED 주소 뒤에 <code>?tree=180</code>을 붙이면 그 숫자로 미리 볼 수 있습니다.
+      </p>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          가지 하나 (개)
+          <input className={`${input} max-w-[120px]`} type="number" min={1} max={500} value={every} onChange={(ev) => setEvery(ev.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
+          나무 전체 (개)
+          <input className={`${input} max-w-[120px]`} type="number" min={1} max={1200} value={fullAt} onChange={(ev) => setFullAt(ev.target.value)} />
+        </label>
+        <Btn disabled={busy || !valid || !changed} onClick={() => onPatch({ tree_branch_every: e, tree_full_at: f })}>
+          적용
+        </Btn>
+      </div>
     </Panel>
   );
 }

@@ -11,6 +11,8 @@ export default {
         // 본문: Pretendard (자체 호스팅) / 제목용 세리프: Noto Serif KR — docs/DESIGN.md 2장
         sans: ["var(--font-pretendard)", "Pretendard", "Noto Sans KR", "-apple-system", "BlinkMacSystemFont", "system-ui", "sans-serif"],
         serif: ["var(--font-serif)", "Noto Serif KR", "serif"],
+        // LED 제목 붓글씨 (/display 전용)
+        brush: ["var(--font-brush)", "Nanum Brush Script", "var(--font-serif)", "serif"],
       },
       colors: {
         // 성도용 화면 — docs/DESIGN.md 1장 (라이트 고정, 포인트 색은 accent 하나)
