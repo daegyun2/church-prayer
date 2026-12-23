@@ -14,7 +14,7 @@ import { onOutboxResult, submitViaOutbox } from '@/lib/member/outbox';
 import type { MyPrayerStatus, MyPrayersResult } from '@/lib/member/rest';
 import { STORAGE_KEYS, charCount, newUuid, readStorage, writeStorage } from '@/lib/member/storage';
 import { useMyPrayerStatus } from '@/lib/member/useMyPrayerStatus';
-import { useKeyboardInset, useOnScreen } from '@/lib/member/useOnScreen';
+import { useKeyboardInset } from '@/lib/member/useOnScreen';
 
 type NameChoice = 'public' | 'anon';
 interface Choice {
@@ -103,7 +103,6 @@ function PrayerComposerImpl({
   const [justSent, setJustSent] = useState(false);
   const sendingRef = useRef(false);
   const sectionRef = useRef<HTMLElement>(null);
-  const onScreen = useOnScreen(sectionRef, '0px');
   const kb = useKeyboardInset();
 
   // 쓰던 글·선택 복원 (고치던 중이었으면 고치기 화면으로)
@@ -274,8 +273,7 @@ function PrayerComposerImpl({
             placeholder={PLACEHOLDER}
             className="mt-item block w-full resize-y rounded-ui border border-field-line bg-white p-4 text-input leading-relaxed text-ink placeholder:text-placeholder"
           />
-          <div className="mt-2 flex items-start justify-between gap-3">
-            <p className="text-sub-lg text-ink-sub">가족이 함께 쓰시면 한 장에 함께 적어 주세요</p>
+          <div className="mt-2 flex items-start justify-end gap-3">
             <span className={`shrink-0 text-sub ${over ? 'font-bold text-danger' : 'text-ink-sub'}`}>
               {count}/{maxLen}
             </span>
@@ -302,11 +300,12 @@ function PrayerComposerImpl({
             </p>
           )}
 
-          {/* 아래 고정: 실명/익명 + 보내기 (쓰기 칸이 화면에 있을 때만) */}
-          <div aria-hidden={!onScreen} className="h-[148px]" />
-          {onScreen && (
+          {/* 아래 붙임: 실명/익명 + 보내기
+              - sticky라서 쓰기 칸이 화면에 있는 동안만 화면 아래에 붙고, 칸이 지나가면 글과 함께 자연스럽게 올라간다
+              - 자판이 열렸을 때만 자판 높이만큼 올린다 (주소창이 숨었다 나올 때의 높이 변화는 무시 → 스크롤 중 들썩임 없음) */}
+          {(
             <div
-              className="fixed inset-x-0 z-30 border-t border-line bg-paper/95 px-gutter pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
+              className="sticky z-30 -mx-gutter mt-4 border-t border-line bg-paper px-gutter pb-[max(12px,env(safe-area-inset-bottom))] pt-3"
               style={{ bottom: kb }}
             >
               <div className="mx-auto max-w-phone">
