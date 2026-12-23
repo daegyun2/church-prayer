@@ -141,16 +141,8 @@ export function MemberApp() {
           <span aria-hidden="true" className="text-label-lg font-bold text-accent">→</span>
         </a>
       )}
-      {/* 함께 기도해요: 기도 접수 중이고 '함께 기도합니다'가 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
-      {info?.prayer_open && info.amen_enabled !== false && (
-        <PrayerWall
-          eventId={info.event_id ?? null}
-          deviceId={deviceId}
-          amenEnabled
-          onNeedConsent={needConsent}
-          onToast={setToast}
-        />
-      )}
+      {/* 함께 기도해요(읽기만): 기도 접수 중이고 관리자 '함께 기도해요 목록'이 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
+      {info?.prayer_open && info.amen_enabled !== false && <PrayerWall eventId={info.event_id ?? null} />}
       <ChatPanel
         eventId={info?.event_id ?? null}
         deviceId={deviceId}

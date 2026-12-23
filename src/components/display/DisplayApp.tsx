@@ -20,7 +20,6 @@ import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
 import { useSignals } from '@/lib/display/useSignals';
-import { useAmenCounts } from '@/lib/display/useAmenCounts';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
@@ -141,7 +140,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const { connected } = useSignals(onSignal);
 
   // 카드의 '함께 기도합니다' 수 (5초마다, 바뀐 것만. 공감이 꺼져 있거나 카드 화면이 아니면 멈춤)
-  const amens = useAmenCounts(state.event_id ?? null, s.amen_enabled !== false && (mode === 'live' || mode === 'prayer_full'));
+  // 2026-12-24: 공감('함께 기도합니다')을 뺐으므로 LED도 공감 수를 확인·표시하지 않는다 (useAmenCounts 안 씀)
 
   // 송출 위치 보고 (2초마다)
   // - cursor: 화면에 올라간 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
@@ -219,7 +218,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 onExit={onPrayerExit}
                 onPage={onPrayerPage}
                 seqsRef={prayerOnScreen}
-                amens={s.amen_enabled !== false ? amens : undefined}
+                amens={undefined /* 공감 수 표시 안 함 */}
                 emptyText="기도제목을 기다리고 있습니다"
               />
             </div>
