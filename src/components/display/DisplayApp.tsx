@@ -29,8 +29,9 @@ const SAFETY_RELOAD_MS = 15_000;
 
 // 실시간 화면 배치 (1920×1080, 기준 led-live-reference)
 const GRID_X = 56;
-const GRID_Y = 184;
-const GRID_H = 744; // 카드 2줄 × 360 + 간격 24
+// 2026-12-24: 카드 묶음 아래 여백(66px)을 위쪽 숫자와의 간격과 비슷하게 → 화면 아래가 비어 보이지 않게
+const GRID_Y = 200;
+const GRID_H = 814; // 카드 2줄 × 395 + 간격 24
 const LIVE_GRID_W = 884; // 카드 한 장 430
 const FULL_GRID_W = 1120;
 
@@ -194,7 +195,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const drop = mode === 'closing' ? TREE_DROP_CLOSING : 0;
   // 줄기·가지 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수)
   const fullAt = s.tree_full_at || 500;
-  const glow = glowProgress(glowPreview() ?? state.counts.displayed ?? 0, s.tree_glow_start ?? 30, fullAt);
+  const glow = glowProgress(glowPreview() ?? state.counts.displayed ?? 0, fullAt);
 
   return (
     <>

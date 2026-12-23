@@ -31,7 +31,7 @@ export interface EventSettings {
   prayer_page_sec: number;
   tree_branch_every?: number; // 2026-12-24부터 쓰지 않음
   tree_full_at: number;
-  tree_glow_start?: number; // 줄기·가지 빛 시작 송출 수 (기본 30)
+  tree_glow_start?: number; // 쓰지 않음 (줄기 빛은 송출 1개부터, 2026-12-24)
   amen_enabled: boolean; // 2026-12-23 B. '함께 기도합니다' 켜기/끄기
   member_enabled?: boolean; // 2026-12-24 기도응답 기록(/my) 켜기 (기본 꺼짐)
 }

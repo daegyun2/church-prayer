@@ -20,7 +20,7 @@ export interface DisplaySettings {
   prayer_page_sec: number; // 기도 카드 한 화면(4장) 보여 주는 시간
   tree_branch_every?: number; // 2026-12-24부터 쓰지 않음 (나무 그림 개편)
   tree_full_at: number; // 이 수에 이르면 후광 최대 + '나무를 가득 채웠습니다' (기본 500). 줄기 빛은 송출 수가 이 수에 이르면 나무 전체
-  tree_glow_start?: number; // 줄기·가지 빛이 밑동에서 켜지기 시작하는 송출 수 (기본 30, 2026-12-24)
+  tree_glow_start?: number; // 2026-12-24 오후부터 쓰지 않음 (줄기 빛은 송출 1개부터)
   amen_enabled?: boolean; // '함께 기도합니다' 켜짐
 }
 

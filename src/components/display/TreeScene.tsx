@@ -2,8 +2,9 @@
 
 // 기도의 나무 배경 (모든 LED 모드 공용, 기준 docs/design/led-live-reference.html · led-guide-reference.html)
 // - 나무 그림 한 장을 계속 띄워 두고 shift(px)만 바꾼다 → 접속 안내(가운데) → 실시간(오른쪽 480px)으로 부드럽게 이동
-// - 불빛은 캔버스(2D) 하나에 30fps로 그린다 (불빛 640개 + 반짝임도 일반 사무용 PC에서 가볍게)
-//   · 기도 1건 = 빛 1개 (접수 즉시, 숨김·삭제되면 빠짐). 크기·밝기 제각각, 3개 중 1개는 은은하게 반짝임, 최근 5개는 크게
+// - 불빛은 캔버스(2D) 하나에 그린다 (연출 중 30fps, 쉴 때는 반짝임이 바뀌는 순간에만)
+//   · 기도 1건 = 작은 전구 1개 (접수 즉시, 숨김·삭제되면 빠짐). 2026-12-24: 크리스마스 트리 전구처럼 또렷한 점
+//     지름 4~8px, 가장자리 선명(번짐 1~2px), 따뜻한 흰색 위주 + 금색 조금. 3개 중 1개는 밝기가 톡톡 바뀜(100% ↔ 55%), 최근 5개는 지름 10px
 //   · 새 기도가 오면 빛이 나무 밑동에서 떠올라 제자리에 앉는다
 //   · 불빛이 많을수록 나무 뒤 후광이 밝아진다 (fullAt에서 최대)
 
@@ -31,29 +32,37 @@ const BOX = (() => {
 const FPS = 30; // 떠오르기·톡 켜지기 연출 중
 const IDLE_FPS = 15; // 반짝임만 있을 때 (은은한 반짝임은 15fps로도 충분)
 const FRESH = 5; // 최근 몇 개를 크게
-const FRESH_SIZE = 46;
+const FRESH_SIZE = 10; // 최근 5개 전구 지름(px)
 const POP_MS = 1800;
 const RISE_MS = 3200;
 const MAX_RISING = 8; // 한꺼번에 떠오르는 빛 수 (넘치면 바로 제자리에서 켜짐)
 const SPRITE = 128;
-// 캔버스 해상도 배율: 불빛은 부드러운 빛번짐이라 해상도를 낮춰도 티가 거의 안 나고, 그리는 픽셀 수는 크게 준다
-const RES = 0.6;
+// 전구는 또렷해야 해서 캔버스를 무대 해상도 그대로 쓴다 (대신 쉴 때는 반짝임이 바뀔 때만 다시 그림)
+const RES = 1;
+const BULB = 32; // 전구 그림 크기: 지름 24px 원 + 바깥 3px 옅은 번짐
+const BULB_SCALE = BULB / 24; // 그릴 크기 = 전구 지름 × 이 배율
+const WARM = '#FFF4D6';
+const GOLD = '#F6C65B';
+const bulbSize = (k: number) => 4 + k * 4; // 지름 4~8px
+const isGold = (i: number) => i % 4 === 1; // 4개 중 1개는 금색
 
 type Riser = { index: number; start: number };
 
-function makeSprite(): HTMLCanvasElement {
+/** 또렷한 전구: 가장자리 선명한 원 + 아주 얇은 번짐 */
+function makeBulb(color: string): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = c.height = SPRITE;
+  c.width = c.height = BULB;
   const g = c.getContext('2d')!;
-  const r = SPRITE / 2;
-  const grad = g.createRadialGradient(r, r, 0, r, r, r);
-  grad.addColorStop(0, '#FFF9E6');
-  grad.addColorStop(0.14, '#FFE6AA');
-  grad.addColorStop(0.32, 'rgba(255,204,120,0.55)');
-  grad.addColorStop(0.7, 'rgba(246,180,80,0)');
-  grad.addColorStop(1, 'rgba(246,180,80,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, SPRITE, SPRITE);
+  const m = BULB / 2;
+  const halo = g.createRadialGradient(m, m, 11, m, m, m);
+  halo.addColorStop(0, 'rgba(255,236,190,0.35)');
+  halo.addColorStop(1, 'rgba(255,236,190,0)');
+  g.fillStyle = halo;
+  g.fillRect(0, 0, BULB, BULB);
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(m, m, 12, 0, Math.PI * 2);
+  g.fill();
   return c;
 }
 
@@ -148,18 +157,30 @@ function TreeSceneImpl({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const sprite = makeSprite();
+    const warm = makeBulb(WARM);
+    const gold = makeBulb(GOLD);
     const riserSprite = makeRiserSprite();
     const s = state.current;
-    for (let i = 0; i < LIGHTS.length; i++) s.sizes[i] = Math.round(14 + LIGHTS[i].k * 16);
+    for (let i = 0; i < LIGHTS.length; i++) s.sizes[i] = bulbSize(LIGHTS[i].k);
+    /** 반짝임 켜짐/흐림 상태 (톡톡 바뀜) */
+    const twOn = (L: (typeof LIGHTS)[number], t: number) => ((t / L.d + L.ph / (Math.PI * 2)) % 1) < 0.5;
 
     let raf = 0;
     let last = 0;
+    let lastKey = -1;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const busy = s.risers.length > 0 || s.born.size > 0 || now < s.settleUntil;
       if (now - last < 1000 / (busy ? FPS : IDLE_FPS) - 2) return;
       last = now;
+      if (!busy) {
+        // 쉴 때: 반짝임 상태가 바뀐 경우에만 다시 그림
+        const t0 = now / 1000;
+        let key = s.lit * 7919;
+        for (let i = 0; i < s.lit; i += 3) if (LIGHTS[i].tw && twOn(LIGHTS[i], t0)) key = (key * 31 + i) % 2147483647;
+        if (key === lastKey) return;
+        lastKey = key;
+      } else lastKey = -1;
       // 불빛도 떠오르는 빛도 없으면 다시 그리지 않음 (한 번만 지움)
       if (s.lit === 0 && s.risers.length === 0) {
         if (!s.cleared) {
@@ -172,7 +193,7 @@ function TreeSceneImpl({
       s.cleared = false;
       ctx.setTransform(RES, 0, 0, RES, -BOX.x * RES, -BOX.y * RES);
       ctx.clearRect(BOX.x, BOX.y, BOX.w, BOX.h);
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = 'source-over';
       const t = now / 1000;
       const rising = new Set(s.risers.map((r) => r.index));
       const n = s.lit;
@@ -181,11 +202,12 @@ function TreeSceneImpl({
         const L = LIGHTS[i];
         const fresh = i >= n - FRESH;
         // 크기는 부드럽게 (최근 5개 → 보통 크기로 줄어들 때)
-        const want = fresh ? FRESH_SIZE : 14 + L.k * 16;
-        s.sizes[i] += (want - s.sizes[i]) * 0.06;
+        const want = fresh ? FRESH_SIZE : bulbSize(L.k);
+        s.sizes[i] += (want - s.sizes[i]) * 0.08;
+        if (Math.abs(want - s.sizes[i]) < 0.05) s.sizes[i] = want;
         let size = s.sizes[i];
-        let alpha = fresh ? 1 : L.o;
-        if (!fresh && L.tw) alpha *= 0.675 + 0.325 * Math.cos((t / L.d) * Math.PI * 2 + L.ph);
+        let alpha = fresh ? 1 : 0.8 + 0.2 * L.o;
+        if (!fresh && L.tw && !twOn(L, t)) alpha = 0.55;
         const born = s.born.get(i);
         if (born !== undefined) {
           const p = (now - born) / POP_MS;
@@ -197,7 +219,8 @@ function TreeSceneImpl({
           }
         }
         ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        ctx.drawImage(sprite, L.x - size / 2, L.y - size / 2, size, size);
+        const d = size * BULB_SCALE;
+        ctx.drawImage(isGold(i) ? gold : warm, L.x - d / 2, L.y - d / 2, d, d);
       }
       // 떠오르는 빛: 밑동 → 제자리 (끝나면 그 자리에서 톡 켜짐)
       if (s.risers.length) {
@@ -218,8 +241,11 @@ function TreeSceneImpl({
           const x = bezier(TRUNK_BASE.x, TRUNK_BASE.x, L.x, L.x, e);
           const y = bezier(TRUNK_BASE.y, TRUNK_BASE.y - 150, L.y + 240, L.y, e);
           const a = p < 0.1 ? p / 0.1 : 1;
+          ctx.globalAlpha = a * 0.55;
+          ctx.drawImage(riserSprite, x - 16, y - 16, 32, 32);
           ctx.globalAlpha = a;
-          ctx.drawImage(riserSprite, x - 36, y - 36, 72, 72);
+          const d = FRESH_SIZE * BULB_SCALE;
+          ctx.drawImage(warm, x - d / 2, y - d / 2, d, d);
         }
         s.risers = keep;
       }

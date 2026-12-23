@@ -440,42 +440,33 @@ function ExportPanel() {
 /** 기도의 나무 기준 숫자 (LED 나무 그림, 2026-12-24 개편) */
 function TreeSettings({ event, onPatch, busy }: { event: AdminEvent; onPatch: (patch: Partial<EventSettings>) => void; busy: boolean }) {
   const curFull = event.settings.tree_full_at;
-  const curStart = event.settings.tree_glow_start ?? 30;
   const [fullAt, setFullAt] = useState(String(curFull));
-  const [start, setStart] = useState(String(curStart));
   useEffect(() => {
     setFullAt(String(curFull));
-    setStart(String(curStart));
-  }, [curFull, curStart]);
+  }, [curFull]);
   const f = Number(fullAt);
-  const g = Number(start);
-  const valid = Number.isInteger(f) && f >= 1 && f <= 1200 && Number.isInteger(g) && g >= 0 && g < f;
-  const changed = f !== curFull || g !== curStart;
+  const valid = Number.isInteger(f) && f >= 1 && f <= 1200;
+  const changed = f !== curFull;
   return (
     <Panel title="기도의 나무">
       <p className="mb-3 text-[14px] text-ink-sub">
-        <b>잎 불빛</b>: 접수된 기도 1건마다 불빛이 하나 켜집니다(승인 전부터, 숨기거나 삭제하면 꺼짐). 불빛 자리는 640곳입니다.
+        <b>잎 불빛</b>: 접수된 기도 1건마다 작은 전구가 하나 켜집니다(승인 전부터, 숨기거나 삭제하면 꺼짐). 불빛 자리는 640곳입니다.
         &lsquo;나무 전체&rsquo; 숫자에 이르면 나무 뒤 빛이 가장 밝아지고, LED 문구가 &lsquo;나무를 가득 채웠습니다&rsquo;로 바뀝니다.
         <br />
-        <b>줄기·가지 빛</b>: LED에 실제로 <b>송출된</b> 기도 수를 따릅니다. &lsquo;줄기 빛 시작&rsquo; 수만큼 송출되면 밑동에서 빛이 켜지고,
-        송출이 늘수록 가지를 따라 위로 번져 &lsquo;나무 전체&rsquo; 수에서 나무 전체 줄기·가지가 빛납니다.
+        <b>줄기·가지 빛</b>: LED에 실제로 <b>송출된</b> 기도 수를 따릅니다. 송출 1개부터 뿌리 끝이 희미하게 빛나기 시작해
+        뿌리 → 밑동 → 줄기 → 가지로 번져 올라가고, &lsquo;나무 전체&rsquo; 수만큼 송출되면 나무 전체가 빛납니다.
         <br />
         미리 보기: LED 주소 뒤에 <code>?tree=240</code>(잎 불빛), <code>?glow=150</code>(줄기 빛, 송출 수)
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
-          줄기 빛 시작 (송출 수)
-          <input className={`${input} max-w-[120px]`} type="number" min={0} max={1199} value={start} onChange={(ev) => setStart(ev.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
           나무 전체 (개)
           <input className={`${input} max-w-[120px]`} type="number" min={1} max={1200} value={fullAt} onChange={(ev) => setFullAt(ev.target.value)} />
         </label>
-        <Btn disabled={busy || !valid || !changed} onClick={() => onPatch({ tree_full_at: f, tree_glow_start: g })}>
+        <Btn disabled={busy || !valid || !changed} onClick={() => onPatch({ tree_full_at: f })}>
           적용
         </Btn>
       </div>
-      {!valid && <p className="mt-2 text-[14px] text-danger">줄기 빛 시작은 나무 전체보다 작아야 해요.</p>}
     </Panel>
   );
 }
