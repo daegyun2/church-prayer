@@ -167,6 +167,29 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
             </Btn>
           </div>
         </div>
+        {event && (
+          <div className="mx-auto max-w-6xl px-4 pb-2">
+            <button
+              type="button"
+              onClick={() => setTab('control')}
+              title="송출 제어 → 송출 방식에서 바꿉니다"
+              className={`flex min-h-[40px] w-full items-center gap-2 rounded-ui border px-3 text-left text-[15px] ${
+                event.settings.prayer_moderation === 'auto'
+                  ? 'border-amber-500 bg-amber-100 font-bold text-amber-900'
+                  : 'border-line bg-white text-ink'
+              }`}
+            >
+              {event.settings.prayer_moderation === 'auto' ? (
+                <span>⚠ 기도제목 <b>자동 송출</b> 중: 승인 없이 바로 LED에 나갑니다</span>
+              ) : (
+                <span>
+                  기도제목 <b className="text-accent">승인 후 송출</b>
+                </span>
+              )}
+              <span className="ml-auto shrink-0 text-ink-sub">채팅 {event.settings.chat_moderation === 'auto' ? '자동' : '승인 후'} 송출</span>
+            </button>
+          </div>
+        )}
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-2" role="tablist">
           {tabs.map((t) => (
             <button
