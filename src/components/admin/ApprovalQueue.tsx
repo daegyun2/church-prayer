@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ItemAction, ItemCard } from '@/components/admin/ItemCard';
 import { Btn, Panel } from '@/components/admin/ui';
 import { adminFetch } from '@/lib/admin/api';
-import { runItemAction } from '@/lib/admin/actions';
+import { runItemAction, staleNotice } from '@/lib/admin/actions';
 import type { AdminItem, AdminStats } from '@/types/admin';
 
 /** 승인 대기열: 큰 승인/숨김 버튼, 여러 개 선택해서 일괄 처리, flagged 사유 강조 */
@@ -15,6 +15,8 @@ export function ApprovalQueue({ refreshKey, stats, onChanged }: { refreshKey: nu
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null); // 고쳐진 글 안내
+  const [staleSeqs, setStaleSeqs] = useState<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -39,7 +41,11 @@ export function ApprovalQueue({ refreshKey, stats, onChanged }: { refreshKey: nu
   async function act(action: ItemAction, targets: AdminItem[]) {
     setBusy(true);
     try {
-      if (await runItemAction(kind, action, targets)) {
+      const r = await runItemAction(kind, action, targets);
+      if (r.done) {
+        // 고쳐진 글은 승인되지 않고 남는다 → 안내하고, 새로 불러온 카드에 표시 + 선택 해제
+        setNotice(r.stale.length ? staleNotice(r.stale) : null);
+        setStaleSeqs(new Set(r.stale));
         setSelected(new Set());
         await load();
         onChanged();
@@ -95,6 +101,11 @@ export function ApprovalQueue({ refreshKey, stats, onChanged }: { refreshKey: nu
         </span>
       </div>
       {error && <p className="mb-2 text-[15px] font-semibold text-danger">{error}</p>}
+      {notice && (
+          <p role="alert" className="mb-2 rounded-ui border-2 border-amber-500 bg-amber-50 px-3 py-2 text-[16px] font-bold text-amber-900">
+            {notice}
+          </p>
+        )}
       {items.length === 0 ? (
         <p className="py-10 text-center text-[17px] text-ink-sub">승인을 기다리는 {kind === 'prayer' ? '기도제목' : '채팅'}이 없습니다.</p>
       ) : (
@@ -105,6 +116,7 @@ export function ApprovalQueue({ refreshKey, stats, onChanged }: { refreshKey: nu
               kind={kind}
               item={item}
               busy={busy}
+              changed={staleSeqs.has(item.seq)}
               selected={selected.has(item.seq)}
               onSelect={(c) =>
                 setSelected((prev) => {

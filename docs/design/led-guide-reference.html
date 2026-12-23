@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>LED 접속 안내 · 그림 나무</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#06050F;word-break:keep-all}
+a{color:#F2C76B}a:hover{color:#FFE2A0}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes pop{from{transform:scale(.2);opacity:0}}
+@keyframes rise{0%{offset-distance:0%;opacity:0}10%{opacity:1}80%{offset-distance:100%;opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+@keyframes chatIn{from{transform:translateY(26px);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+</helmet>
+<div style="position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #06050F; color: #FBF6EC; font-family: 'Noto Sans KR', sans-serif">
+<img src="/_blob/56480c57da6d5b66d9860f73c86d7318" alt="" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; object-fit: cover">
+<sc-for list="{{stars}}" as="s" hint-placeholder-count="3">
+<span style="position: absolute; left: {{s.x}}px; top: {{s.y}}px; width: {{s.r}}px; height: {{s.r}}px; border-radius: 50%; background: #FFFFFF; opacity: {{s.o}}; animation: twinkle {{s.d}}s ease-in-out {{s.dl}}s infinite"></span>
+</sc-for>
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 1920px; height: 280px; background: linear-gradient(180deg, rgba(6, 5, 16, 0.55) 0%, rgba(6, 5, 16, 0) 100%)"></div>
+<div aria-hidden="true" style="position: absolute; left: 0; top: 660px; width: 1920px; height: 420px; background: linear-gradient(180deg, rgba(6, 5, 16, 0) 0%, rgba(6, 5, 16, 0.5) 45%, rgba(6, 5, 16, 0.85) 100%)"></div>
+
+<div style="position: absolute; left: 260px; top: 44px; width: 1400px; display: flex; flex-direction: column; align-items: center; gap: 6px">
+<p style="margin: 0; font-size: 24px; font-weight: 500; letter-spacing: 0.12em; color: #CFC6E8">2026 송구영신예배</p>
+<h1 style="margin: 0; font-family: 'Noto Serif KR', serif; font-size: 96px; font-weight: 700; line-height: 1.12; color: #FFFFFF; text-shadow: 0 2px 30px rgba(6, 5, 16, 0.7)">복음의 <span style="color: #F6C65B; text-shadow: 0 0 34px rgba(255, 196, 100, 0.65)">빛</span>, 기도의 <span style="color: #F6C65B; text-shadow: 0 0 34px rgba(255, 196, 100, 0.65)">빛</span></h1>
+</div>
+
+<div style="position: absolute; left: 80px; top: 820px; display: flex; flex-direction: column; gap: 8px">
+<p style="margin: 0; font-size: 20px; font-weight: 500; letter-spacing: 0.08em; color: #C8BFE4">2027년 표어</p>
+<p style="margin: 0; font-size: 44px; font-weight: 700; color: #FFFFFF"><span style="color: #F2C76B">복음의 능력</span>이 나타나는 교회! <span style="font-size: 26px; font-weight: 500; color: #D8D0EE">(롬 1:16)</span></p>
+<p style="margin: 8px 0 0; font-size: 28px; font-weight: 700; color: #E6DFF5">첨단겨자씨교회</p>
+</div>
+
+<div style="position: absolute; right: 80px; top: 780px; display: flex; align-items: center; gap: 28px">
+<div style="display: flex; flex-direction: column; align-items: flex-end; gap: 10px">
+<p style="margin: 0; font-size: 34px; font-weight: 700; line-height: 1.3; color: #FFFFFF; text-align: right">휴대폰 카메라로<br>QR을 비춰 주세요</p>
+<p style="margin: 0; font-size: 22px; line-height: 1.4; color: #D8D0EE; text-align: right">기도제목과 응원을<br>함께 나눌 수 있어요</p>
+</div>
+<div style="padding: 14px; border-radius: 20px; background: #FFFFFF; box-shadow: 0 0 36px rgba(255, 200, 120, 0.4)"><svg width="232" height="232" viewBox="0 0 29 29" role="img" aria-label="참여 주소 QR 코드" shape-rendering="crispEdges"><path d="M0 0h7v1h-7zM8 0h1v1h-1zM11 0h1v1h-1zM13 0h3v1h-3zM19 0h2v1h-2zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h2v1h-2zM13 1h1v1h-1zM16 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM10 2h3v1h-3zM16 2h1v1h-1zM19 2h2v1h-2zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM14 3h2v1h-2zM17 3h2v1h-2zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM10 4h3v1h-3zM14 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h2v1h-2zM15 5h6v1h-6zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h1v1h-1zM11 7h2v1h-2zM15 7h3v1h-3zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h2v1h-2zM5 8h3v1h-3zM9 8h1v1h-1zM12 8h2v1h-2zM15 8h4v1h-4zM20 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h2v1h-2zM0 9h2v1h-2zM3 9h3v1h-3zM9 9h3v1h-3zM13 9h3v1h-3zM19 9h6v1h-6zM28 9h1v1h-1zM6 10h1v1h-1zM9 10h1v1h-1zM13 10h1v1h-1zM18 10h1v1h-1zM21 10h2v1h-2zM24 10h1v1h-1zM26 10h2v1h-2zM0 11h2v1h-2zM3 11h2v1h-2zM8 11h1v1h-1zM10 11h1v1h-1zM16 11h1v1h-1zM19 11h1v1h-1zM21 11h4v1h-4zM28 11h1v1h-1zM0 12h1v1h-1zM2 12h1v1h-1zM4 12h3v1h-3zM8 12h4v1h-4zM14 12h4v1h-4zM25 12h2v1h-2zM0 13h1v1h-1zM5 13h1v1h-1zM7 13h2v1h-2zM11 13h2v1h-2zM14 13h4v1h-4zM19 13h1v1h-1zM22 13h1v1h-1zM26 13h3v1h-3zM1 14h1v1h-1zM3 14h2v1h-2zM6 14h2v1h-2zM9 14h2v1h-2zM13 14h1v1h-1zM16 14h1v1h-1zM18 14h2v1h-2zM21 14h3v1h-3zM26 14h3v1h-3zM0 15h1v1h-1zM4 15h1v1h-1zM8 15h1v1h-1zM10 15h1v1h-1zM14 15h2v1h-2zM19 15h1v1h-1zM21 15h1v1h-1zM23 15h2v1h-2zM27 15h1v1h-1zM2 16h2v1h-2zM6 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM18 16h1v1h-1zM21 16h1v1h-1zM23 16h3v1h-3zM27 16h1v1h-1zM2 17h1v1h-1zM5 17h1v1h-1zM8 17h5v1h-5zM14 17h2v1h-2zM18 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h3v1h-3zM0 18h1v1h-1zM3 18h1v1h-1zM5 18h2v1h-2zM8 18h2v1h-2zM11 18h8v1h-8zM21 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM2 19h2v1h-2zM5 19h1v1h-1zM7 19h3v1h-3zM12 19h3v1h-3zM17 19h1v1h-1zM20 19h2v1h-2zM23 19h2v1h-2zM26 19h1v1h-1zM1 20h2v1h-2zM4 20h4v1h-4zM9 20h1v1h-1zM11 20h4v1h-4zM16 20h11v1h-11zM8 21h1v1h-1zM11 21h2v1h-2zM16 21h1v1h-1zM18 21h3v1h-3zM24 21h5v1h-5zM0 22h7v1h-7zM8 22h1v1h-1zM11 22h1v1h-1zM14 22h1v1h-1zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h2v1h-2zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM13 23h3v1h-3zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h2v1h-2zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM11 24h2v1h-2zM17 24h1v1h-1zM20 24h5v1h-5zM26 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h4v1h-4zM13 25h1v1h-1zM15 25h1v1h-1zM17 25h1v1h-1zM19 25h3v1h-3zM23 25h3v1h-3zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h2v1h-2zM11 26h3v1h-3zM16 26h1v1h-1zM18 26h1v1h-1zM20 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h1v1h-1zM11 27h2v1h-2zM14 27h3v1h-3zM20 27h1v1h-1zM22 27h2v1h-2zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM10 28h1v1h-1zM15 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h2v1h-2zM27 28h1v1h-1z" fill="#0B0A18"></path></svg></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { stars: [{"x":232,"y":477,"r":1.8,"o":0.39,"d":6.2,"dl":-4.2},{"x":125,"y":425,"r":2.6,"o":0.64,"d":5.5,"dl":-0.9},{"x":1268,"y":50,"r":2.3,"o":0.5,"d":5.4,"dl":-1.2},{"x":1193,"y":130,"r":1.9,"o":0.73,"d":4.5,"dl":-5.7},{"x":147,"y":501,"r":1.9,"o":0.67,"d":4.7,"dl":-3.4},{"x":729,"y":109,"r":1.8,"o":0.36,"d":4.6,"dl":-5.5},{"x":278,"y":424,"r":1.9,"o":0.45,"d":4.1,"dl":-5.8},{"x":1685,"y":331,"r":2.6,"o":0.36,"d":3.7,"dl":-6.0},{"x":1272,"y":122,"r":1.5,"o":0.42,"d":4.8,"dl":-0.1},{"x":1740,"y":323,"r":1.9,"o":0.38,"d":3.8,"dl":-3.8},{"x":71,"y":397,"r":1.8,"o":0.55,"d":6.8,"dl":-2.9},{"x":1216,"y":158,"r":2.4,"o":0.43,"d":3.6,"dl":-5.5},{"x":1714,"y":275,"r":2.3,"o":0.42,"d":5.5,"dl":-3.3},{"x":1846,"y":514,"r":2.1,"o":0.54,"d":3.4,"dl":-0.2},{"x":1726,"y":522,"r":1.8,"o":0.43,"d":5.9,"dl":-0.4},{"x":1185,"y":95,"r":1.7,"o":0.76,"d":3.8,"dl":-0.1},{"x":228,"y":390,"r":1.6,"o":0.55,"d":4.3,"dl":-4.4},{"x":1248,"y":55,"r":2.5,"o":0.56,"d":4.4,"dl":-1.9},{"x":1265,"y":96,"r":2.0,"o":0.68,"d":4.3,"dl":-6.0},{"x":194,"y":483,"r":2.1,"o":0.68,"d":6.6,"dl":-4.4},{"x":1664,"y":369,"r":1.8,"o":0.66,"d":6.6,"dl":-5.2},{"x":1808,"y":531,"r":2.1,"o":0.63,"d":4.5,"dl":-3.5},{"x":1286,"y":93,"r":1.5,"o":0.64,"d":7.0,"dl":-5.3},{"x":101,"y":337,"r":2.1,"o":0.57,"d":3.9,"dl":-4.2},{"x":758,"y":61,"r":2.3,"o":0.78,"d":4.1,"dl":-1.0},{"x":1741,"y":443,"r":1.9,"o":0.58,"d":5.7,"dl":-4.3},{"x":1764,"y":483,"r":1.8,"o":0.72,"d":4.1,"dl":-3.6},{"x":1352,"y":159,"r":1.9,"o":0.44,"d":6.1,"dl":-1.6},{"x":1328,"y":138,"r":1.9,"o":0.63,"d":5.6,"dl":-4.8},{"x":199,"y":222,"r":1.6,"o":0.56,"d":3.7,"dl":-0.1}] };
+  }
+}
+</script>
+</body>
+</html>

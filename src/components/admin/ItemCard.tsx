@@ -15,6 +15,7 @@ export function ItemCard({
   onSelect,
   onAction,
   busy,
+  changed,
 }: {
   kind: 'prayer' | 'chat';
   item: AdminItem;
@@ -22,12 +23,16 @@ export function ItemCard({
   onSelect: (checked: boolean) => void;
   onAction: (action: ItemAction, item: AdminItem) => void;
   busy?: boolean;
+  changed?: boolean; // 승인하려는 사이 성도가 고친 글 (다시 읽어야 함)
 }) {
   const label = statusLabel(kind, item.status, item.display_status);
   const canApprove = item.status === 'pending' || item.status === 'hidden';
   const canHide = item.status !== 'hidden' && item.status !== 'deleted';
   return (
-    <li className={`rounded-ui border p-4 ${item.flagged ? 'border-danger bg-[#FBF1F0]' : 'border-line bg-white'}`}>
+    <li
+      className={`rounded-ui border p-4 ${changed ? 'border-2 border-amber-500 bg-amber-50' : item.flagged ? 'border-danger bg-[#FBF1F0]' : 'border-line bg-white'}`}
+    >
+      {changed && <p className="mb-2 text-[16px] font-bold text-amber-900">글이 고쳐졌어요. 다시 확인해 주세요</p>}
       <div className="flex items-start gap-3">
         <input
           type="checkbox"

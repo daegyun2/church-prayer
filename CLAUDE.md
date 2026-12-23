@@ -147,6 +147,7 @@
 - `touch_participant(p_event_slug, p_participant_id)`: `last_seen_at` 갱신. **마지막 갱신이 60초 이내면 UPDATE 생략**(쓰기 부하 감소, 2026-12-22: 20초 → 60초). anon EXECUTE 허용.
   `registered`(이 기기가 서버에 동의한 참가자로 있는지)를 함께 반환 → `false`면 폰이 동의 화면을 다시 띄운다(이름은 미리 채움, 보관 중인 글은 동의 후 자동 전송)
 - `approve_items`, `hide_items`, `delete_items`(soft delete), `block_participant`, `set_display_cursor`, `update_event_settings` — service_role 전용
+  - **기도 승인은 `approve_prayers_checked(p_event_slug, p_seqs, p_versions)`** (2026-12-24): 관리자가 본 `edit_count`를 함께 보내고, 그 사이 성도가 고친 글은 승인하지 않고 `stale`로 돌려준다(나머지는 승인). 관리자 화면은 "글이 고쳐졌어요. 다시 확인해 주세요" + 카드 새로 불러오기
   - `approve_items(..., p_from)`: `'pending'`(승인)은 대기 중인 글만, `'hidden'`(다시 보이기)은 숨긴 글만 바꾼다. 관리자 여러 명이 동시에 승인·숨김해도 이중 승인이나 방금 숨긴 글의 부활이 없다 (2026-12-22)
   - `submit_*`: 참가자 행 잠금 직후 `client_request_id`를 다시 확인 → 동시에 온 같은 요청은 '중복(성공)'
   - `set_display_cursor` / `set_display_resume`: 위치가 그대로면 행을 잠그지 않고 바로 반환
@@ -190,12 +191,12 @@
 ### 5-2. LED `/display` (16:9, 어두운 예배당)
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
-- **2026-12-23 개편 (목사님 시안 `docs/design/pastor-main.png`, `pastor-live.png`, 디자인은 DESIGN.md 'LED' 절)**: 상단 제목 없음 / 왼쪽 기도 카드 / 가운데 기도의 나무 / 오른쪽 응원댓글 / 하단 QR + 건수
+- **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(`public/brand/tree-night.png`), 실시간은 나무를 오른쪽 480px로 옮기고 왼쪽 위 큰 숫자 + 기도 카드 2×2, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 올라가는 알약(최대 5개). 표어는 접속 안내에만
 - 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
-- **기도: 스크롤 대신 카드 4장씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). 한 화면에 들어가는 만큼만, 긴 글은 혼자 한 화면·글자 축소. 화면에 올린 순간 커서, 넘길 때 resume 보고
+- **기도: 스크롤 대신 카드 4장(2×2)씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). 칸에 안 들어가면 글자 축소(40→30px), 그래도 넘치면 그 카드만 혼자 한 화면. 화면에 올린 순간 커서, 넘길 때 resume 보고
 - **응원댓글: 최신 위주** (`get_display_queue(..., p_tail)`, 최신 6개만 대기). 밀린 것은 건너뛴다(폰 채팅창에는 전부 남음)
-- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). `tree_branch_every`(50)마다 가지 하나, `tree_full_at`(300) 이상이면 전체. 정적 SVG + 새 불빛만 짧은 연출. 미리보기 `?tree=N`
+- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). 정해진 640곳(`public/brand/tree-light-points.json`)에 순서대로 1건 = 1자리. 캔버스 2D(30fps/쉴 때 15fps), 새 기도는 밑동에서 떠오름, 최근 5개 크게. `tree_full_at`(기본 500)에서 후광 최대 + "나무를 가득 채웠습니다". 가지 규칙(`tree_branch_every`)은 2026-12-24 없앰. 미리보기 `?tree=N`
 - 기도 카드 공감 수: `useAmenCounts` 5초, `get_prayer_wall(p_with_cards=false)`
 - 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
 - 송출 위치 보고: 항목이 화면에 완전히 표시되면 `/api/display/cursor`로 보고 → 새로고침/재시작 시 커서 다음부터 이어서 송출

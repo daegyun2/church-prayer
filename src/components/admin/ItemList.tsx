@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ItemAction, ItemCard } from '@/components/admin/ItemCard';
 import { Btn, Panel } from '@/components/admin/ui';
 import { adminFetch, kstLocalToIso } from '@/lib/admin/api';
-import { runItemAction } from '@/lib/admin/actions';
+import { runItemAction, staleNotice } from '@/lib/admin/actions';
 import { ItemFilters, filtersToParams } from '@/lib/admin/filters';
 import type { AdminItem } from '@/types/admin';
 
@@ -45,6 +45,8 @@ export function ItemList({ refreshKey, onChanged }: { refreshKey: number; onChan
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null); // 고쳐진 글 안내
+  const [staleSeqs, setStaleSeqs] = useState<Set<number>>(new Set());
 
   const load = useCallback(
     async (offset = 0) => {
@@ -73,7 +75,11 @@ export function ItemList({ refreshKey, onChanged }: { refreshKey: number; onChan
   async function act(action: ItemAction, targets: AdminItem[]) {
     setBusy(true);
     try {
-      if (await runItemAction(applied.kind, action, targets)) {
+      const r = await runItemAction(applied.kind, action, targets);
+      if (r.done) {
+        // 고쳐진 글은 승인되지 않고 남는다 → 안내하고, 새로 불러온 카드에 표시 + 선택 해제
+        setNotice(r.stale.length ? staleNotice(r.stale) : null);
+        setStaleSeqs(new Set(r.stale));
         setSelected(new Set());
         await load(0);
         onChanged();
@@ -221,6 +227,11 @@ export function ItemList({ refreshKey, onChanged }: { refreshKey: number; onChan
           </Btn>
         </div>
         {error && <p className="mb-2 text-[15px] font-semibold text-danger">{error}</p>}
+        {notice && (
+          <p role="alert" className="mb-2 rounded-ui border-2 border-amber-500 bg-amber-50 px-3 py-2 text-[16px] font-bold text-amber-900">
+            {notice}
+          </p>
+        )}
         {items.length === 0 ? (
           <p className="py-10 text-center text-[17px] text-ink-sub">조건에 맞는 항목이 없습니다.</p>
         ) : (
@@ -231,6 +242,7 @@ export function ItemList({ refreshKey, onChanged }: { refreshKey: number; onChan
                 kind={applied.kind}
                 item={item}
                 busy={busy}
+                changed={staleSeqs.has(item.seq)}
                 selected={selected.has(item.seq)}
                 onSelect={(c) =>
                   setSelected((prev) => {

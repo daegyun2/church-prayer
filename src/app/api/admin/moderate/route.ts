@@ -28,7 +28,20 @@ export async function POST(request: NextRequest) {
   ) {
     return jsonError('bad_request', 400);
   }
+  // 기도 승인: 관리자가 본 버전(edit_count)을 함께 보내면, 그 사이 성도가 고친 글은 승인하지 않고 stale로 돌려준다
+  const versions = Array.isArray(body?.versions) ? body.versions : null;
+  if (versions && (kind !== 'prayer' || action !== 'approve' || versions.length !== seqs.length || !versions.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0))) {
+    return jsonError('bad_request', 400);
+  }
   try {
+    if (versions) {
+      const r = await callRpc<{ changed: number; stale: number[] }>('approve_prayers_checked', {
+        p_event_slug: currentEventSlug(),
+        p_seqs: seqs,
+        p_versions: versions,
+      });
+      return jsonOk({ changed: r.changed, stale: r.stale ?? [] });
+    }
     const changed = await callRpc<number>(RPC_BY_ACTION[action as keyof typeof RPC_BY_ACTION], {
       p_event_slug: currentEventSlug(),
       p_kind: kind,

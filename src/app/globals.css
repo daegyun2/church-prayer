@@ -72,13 +72,27 @@ details > summary::-webkit-details-marker {
 }
 .led-chat-in { animation: led-chat-in 0.5s ease-out both; }
 
-/* 기도의 나무: 새로 켜진 불빛 (크게 번쩍 → 제자리) */
-@keyframes tree-light-pop {
-  0% { opacity: 0; transform: scale(0.2); }
-  35% { opacity: 1; transform: scale(1.6); }
-  100% { opacity: 1; transform: scale(0.75); }
+/* 기도의 나무 (2026-12-24 그림 나무): 모드 전환 때 그림이 옆으로 부드럽게 이동 */
+.led-tree-layer { transition: transform 2.4s cubic-bezier(0.45, 0, 0.2, 1); will-change: transform; }
+@keyframes led-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.led-twinkle { animation: led-twinkle 5s ease-in-out infinite; }
+
+
+/* 글씨 층이 바뀔 때 */
+@keyframes led-fade { from { opacity: 0; } to { opacity: 1; } }
+.led-fade { animation: led-fade 1.2s ease-out both; }
+/* 응원 댓글: 아래에서 위로 타고 올라가다 사라짐 */
+@keyframes led-climb {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translateY(-340px); opacity: 0; }
 }
-.tree-light-new { transform-box: view-box; animation: tree-light-pop 1.6s ease-out both; }
+.led-climb { animation: led-climb 10s linear both; } /* 같은 속도로 올라야 알약끼리 겹치지 않음 */
+@media (prefers-reduced-motion: reduce) {
+  .led-tree-layer { transition: none; }
+  .led-twinkle, .led-climb, .led-fade { animation: none; }
+}
 
 /* LED 말풍선의 이모티콘 (윈도우 송출 PC) */
 .led-emoji { font-family: var(--font-pretendard), 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }

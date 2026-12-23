@@ -4,7 +4,7 @@ import { ItemFilters, likePattern } from '@/lib/admin/filters';
 import { RpcUnavailableError } from '@/lib/server/rpc';
 
 export const PRAYER_COLUMNS =
-  'seq, participant_id, author_name, content, name_public, content_public, status, approved_seq, approved_at, display_status, displayed_at, flagged, flag_reasons, created_at, edited_at';
+  'seq, participant_id, author_name, content, name_public, content_public, status, approved_seq, approved_at, display_status, displayed_at, flagged, flag_reasons, created_at, edited_at, edit_count';
 export const CHAT_COLUMNS =
   'seq, participant_id, author_name, content, name_public, status, approved_seq, display_status, displayed_at, flagged, flag_reasons, created_at';
 

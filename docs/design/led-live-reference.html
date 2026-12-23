@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>LED 실시간 · 기도 카드 2×2 + 나무</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#06050F;word-break:keep-all}
+a{color:#F2C76B}a:hover{color:#FFE2A0}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes pop{from{transform:scale(.2);opacity:0}}
+@keyframes rise{0%{offset-distance:0%;opacity:0}10%{opacity:1}80%{offset-distance:100%;opacity:1}100%{offset-distance:100%;opacity:0}}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+@keyframes climb{0%{transform:translateY(0);opacity:0}12%{opacity:1}70%{opacity:1}100%{transform:translateY(-340px);opacity:0}}
+@keyframes chatIn{from{transform:translateY(26px);opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style>
+</helmet>
+<div style="position: relative; width: 1920px; height: 1080px; overflow: hidden; color: #FBF6EC; font-family: 'Noto Sans KR', sans-serif; background: linear-gradient(180deg, rgb(19, 20, 38) 0%, rgb(22, 24, 45) 27.8%, rgb(36, 36, 62) 41.7%, rgb(54, 49, 72) 55.6%, rgb(71, 60, 77) 64.8%, rgb(85, 69, 80) 72.2%, rgb(93, 76, 84) 79.2%, rgb(19, 21, 33) 80.4%, rgb(9, 11, 23) 100%)">
+<img src="/_blob/56480c57da6d5b66d9860f73c86d7318" alt="" style="position: absolute; left: 480px; top: 0; width: 1920px; height: 1080px; -webkit-mask-image: linear-gradient(90deg, transparent 0px, #000000 280px); mask-image: linear-gradient(90deg, transparent 0px, #000000 280px)">
+<sc-for list="{{stars}}" as="s" hint-placeholder-count="3">
+<span style="position: absolute; left: {{s.x}}px; top: {{s.y}}px; width: {{s.r}}px; height: {{s.r}}px; border-radius: 50%; background: #FFFFFF; opacity: {{s.o}}; animation: twinkle {{s.d}}s ease-in-out {{s.dl}}s infinite"></span>
+</sc-for>
+
+<div aria-hidden="true" style="position: absolute; left: 640px; top: 120px; width: 1600px; height: 760px; border-radius: 50%; background: radial-gradient(ellipse at 50% 48%, rgba(255, 198, 112, 0.30) 0%, rgba(255, 186, 96, 0.12) 38%, rgba(255, 186, 96, 0) 68%); mix-blend-mode: screen; opacity: {{haloO}}; animation: breathe 7s ease-in-out infinite"></div>
+
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; mix-blend-mode: screen">
+<sc-for list="{{lights}}" as="l" hint-placeholder-count="3">
+<span style="position: absolute; left: {{l.x}}px; top: {{l.y}}px; width: {{l.s}}px; height: {{l.s}}px; border-radius: 50%; background: radial-gradient(circle, #FFF9E6 0%, #FFE6AA 14%, rgba(255, 204, 120, 0.55) 32%, rgba(246, 180, 80, 0) 70%); opacity: {{l.o}}; animation: {{l.a}}"></span>
+</sc-for>
+<sc-for list="{{rising}}" as="r" hint-placeholder-count="1">
+<span style="position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle, #FFFBEF 0%, #FFE3A0 30%, rgba(255, 200, 110, 0) 72%); box-shadow: 0 0 26px 8px rgba(255, 210, 130, 0.45); offset-path: path('{{r.p}}'); offset-rotate: 0deg; offset-distance: 100%; animation: rise 6s ease-in-out {{r.dl}}s infinite"></span>
+</sc-for>
+</div>
+
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 1920px; height: 240px; background: linear-gradient(180deg, rgba(6, 5, 16, 0.55) 0%, rgba(6, 5, 16, 0) 100%)"></div>
+<div aria-hidden="true" style="position: absolute; left: 0; top: 0; width: 1040px; height: 1080px; background: linear-gradient(90deg, rgba(6, 5, 16, 0.55) 0%, rgba(6, 5, 16, 0.35) 70%, rgba(6, 5, 16, 0) 100%)"></div>
+
+<div style="position: absolute; left: 1000px; top: 640px; display: flex; align-items: baseline; gap: 12px; padding: 8px 20px; border-radius: 999px; background: rgba(10, 8, 26, 0.5); white-space: nowrap; text-shadow: 0 0 12px rgba(6, 5, 16, 0.95); animation: climb 10s ease-in-out 0s infinite"><span style="font-size: 22px; font-weight: 700; color: #F2C76B">이은혜</span><span style="font-size: 30px; font-weight: 700; color: #F7F2FF">아멘!</span></div>
+<div style="position: absolute; left: 1660px; top: 600px; display: flex; align-items: baseline; gap: 12px; padding: 8px 20px; border-radius: 999px; background: rgba(10, 8, 26, 0.5); white-space: nowrap; text-shadow: 0 0 12px rgba(6, 5, 16, 0.95); animation: climb 10s ease-in-out -2s infinite"><span style="font-size: 22px; font-weight: 700; color: #F2C76B">김요셉</span><span style="font-size: 30px; font-weight: 700; color: #F7F2FF">할렐루야</span></div>
+<div style="position: absolute; left: 1040px; top: 520px; display: flex; align-items: baseline; gap: 12px; padding: 8px 20px; border-radius: 999px; background: rgba(10, 8, 26, 0.5); white-space: nowrap; text-shadow: 0 0 12px rgba(6, 5, 16, 0.95); animation: climb 10s ease-in-out -4s infinite"><span style="font-size: 22px; font-weight: 700; color: #F2C76B">정다은</span><span style="font-size: 30px; font-weight: 700; color: #F7F2FF">함께 기도해요</span></div>
+<div style="position: absolute; left: 1380px; top: 470px; display: flex; align-items: baseline; gap: 12px; padding: 8px 20px; border-radius: 999px; background: rgba(10, 8, 26, 0.5); white-space: nowrap; text-shadow: 0 0 12px rgba(6, 5, 16, 0.95); animation: climb 10s ease-in-out -6s infinite"><span style="font-size: 22px; font-weight: 700; color: #F2C76B">박성민</span><span style="font-size: 30px; font-weight: 700; color: #F7F2FF">새해 복 많이 받으세요</span></div>
+<div style="position: absolute; left: 960px; top: 400px; display: flex; align-items: baseline; gap: 12px; padding: 8px 20px; border-radius: 999px; background: rgba(10, 8, 26, 0.5); white-space: nowrap; text-shadow: 0 0 12px rgba(6, 5, 16, 0.95); animation: climb 10s ease-in-out -8s infinite"><span style="font-size: 22px; font-weight: 700; color: #F2C76B">한소망</span><span style="font-size: 30px; font-weight: 700; color: #F7F2FF">모두의 기도가 응답되길</span></div>
+
+<div style="position: absolute; left: 56px; top: 40px; display: flex; align-items: baseline; gap: 18px">
+<p style="margin: 0; font-family: 'Noto Serif KR', serif; font-size: 96px; font-weight: 700; line-height: 1.1; color: #FFE6AC; text-shadow: 0 0 34px rgba(255, 196, 110, 0.6)">{{count}}</p>
+<p style="margin: 0; font-size: 32px; font-weight: 500; color: #EAE4F7">{{countLabel}}</p>
+</div>
+
+<div style="position: absolute; right: 56px; top: 44px; display: flex; align-items: center; gap: 22px">
+<p style="margin: 0; font-size: 28px; font-weight: 700; line-height: 1.3; color: #FFFFFF; text-align: right">QR을 찍고<br>기도를 올려 주세요</p>
+<div style="padding: 12px; border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 28px rgba(255, 200, 120, 0.35)"><svg width="144" height="144" viewBox="0 0 29 29" role="img" aria-label="참여 주소 QR 코드" shape-rendering="crispEdges"><path d="M0 0h7v1h-7zM8 0h1v1h-1zM11 0h1v1h-1zM13 0h3v1h-3zM19 0h2v1h-2zM22 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM8 1h1v1h-1zM10 1h2v1h-2zM13 1h1v1h-1zM16 1h1v1h-1zM22 1h1v1h-1zM28 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM10 2h3v1h-3zM16 2h1v1h-1zM19 2h2v1h-2zM22 2h1v1h-1zM24 2h3v1h-3zM28 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h1v1h-1zM14 3h2v1h-2zM17 3h2v1h-2zM22 3h1v1h-1zM24 3h3v1h-3zM28 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM10 4h3v1h-3zM14 4h1v1h-1zM16 4h1v1h-1zM19 4h1v1h-1zM22 4h1v1h-1zM24 4h3v1h-3zM28 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM12 5h2v1h-2zM15 5h6v1h-6zM22 5h1v1h-1zM28 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h7v1h-7zM8 7h1v1h-1zM11 7h2v1h-2zM15 7h3v1h-3zM20 7h1v1h-1zM0 8h1v1h-1zM2 8h2v1h-2zM5 8h3v1h-3zM9 8h1v1h-1zM12 8h2v1h-2zM15 8h4v1h-4zM20 8h1v1h-1zM22 8h1v1h-1zM25 8h1v1h-1zM27 8h2v1h-2zM0 9h2v1h-2zM3 9h3v1h-3zM9 9h3v1h-3zM13 9h3v1h-3zM19 9h6v1h-6zM28 9h1v1h-1zM6 10h1v1h-1zM9 10h1v1h-1zM13 10h1v1h-1zM18 10h1v1h-1zM21 10h2v1h-2zM24 10h1v1h-1zM26 10h2v1h-2zM0 11h2v1h-2zM3 11h2v1h-2zM8 11h1v1h-1zM10 11h1v1h-1zM16 11h1v1h-1zM19 11h1v1h-1zM21 11h4v1h-4zM28 11h1v1h-1zM0 12h1v1h-1zM2 12h1v1h-1zM4 12h3v1h-3zM8 12h4v1h-4zM14 12h4v1h-4zM25 12h2v1h-2zM0 13h1v1h-1zM5 13h1v1h-1zM7 13h2v1h-2zM11 13h2v1h-2zM14 13h4v1h-4zM19 13h1v1h-1zM22 13h1v1h-1zM26 13h3v1h-3zM1 14h1v1h-1zM3 14h2v1h-2zM6 14h2v1h-2zM9 14h2v1h-2zM13 14h1v1h-1zM16 14h1v1h-1zM18 14h2v1h-2zM21 14h3v1h-3zM26 14h3v1h-3zM0 15h1v1h-1zM4 15h1v1h-1zM8 15h1v1h-1zM10 15h1v1h-1zM14 15h2v1h-2zM19 15h1v1h-1zM21 15h1v1h-1zM23 15h2v1h-2zM27 15h1v1h-1zM2 16h2v1h-2zM6 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM18 16h1v1h-1zM21 16h1v1h-1zM23 16h3v1h-3zM27 16h1v1h-1zM2 17h1v1h-1zM5 17h1v1h-1zM8 17h5v1h-5zM14 17h2v1h-2zM18 17h1v1h-1zM20 17h1v1h-1zM23 17h1v1h-1zM25 17h3v1h-3zM0 18h1v1h-1zM3 18h1v1h-1zM5 18h2v1h-2zM8 18h2v1h-2zM11 18h8v1h-8zM21 18h1v1h-1zM24 18h1v1h-1zM26 18h1v1h-1zM2 19h2v1h-2zM5 19h1v1h-1zM7 19h3v1h-3zM12 19h3v1h-3zM17 19h1v1h-1zM20 19h2v1h-2zM23 19h2v1h-2zM26 19h1v1h-1zM1 20h2v1h-2zM4 20h4v1h-4zM9 20h1v1h-1zM11 20h4v1h-4zM16 20h11v1h-11zM8 21h1v1h-1zM11 21h2v1h-2zM16 21h1v1h-1zM18 21h3v1h-3zM24 21h5v1h-5zM0 22h7v1h-7zM8 22h1v1h-1zM11 22h1v1h-1zM14 22h1v1h-1zM19 22h2v1h-2zM22 22h1v1h-1zM24 22h2v1h-2zM27 22h1v1h-1zM0 23h1v1h-1zM6 23h1v1h-1zM8 23h1v1h-1zM13 23h3v1h-3zM18 23h1v1h-1zM20 23h1v1h-1zM24 23h2v1h-2zM0 24h1v1h-1zM2 24h3v1h-3zM6 24h1v1h-1zM11 24h2v1h-2zM17 24h1v1h-1zM20 24h5v1h-5zM26 24h2v1h-2zM0 25h1v1h-1zM2 25h3v1h-3zM6 25h1v1h-1zM8 25h4v1h-4zM13 25h1v1h-1zM15 25h1v1h-1zM17 25h1v1h-1zM19 25h3v1h-3zM23 25h3v1h-3zM28 25h1v1h-1zM0 26h1v1h-1zM2 26h3v1h-3zM6 26h1v1h-1zM8 26h2v1h-2zM11 26h3v1h-3zM16 26h1v1h-1zM18 26h1v1h-1zM20 26h1v1h-1zM23 26h1v1h-1zM26 26h1v1h-1zM28 26h1v1h-1zM0 27h1v1h-1zM6 27h1v1h-1zM9 27h1v1h-1zM11 27h2v1h-2zM14 27h3v1h-3zM20 27h1v1h-1zM22 27h2v1h-2zM25 27h1v1h-1zM27 27h1v1h-1zM0 28h7v1h-7zM8 28h1v1h-1zM10 28h1v1h-1zM15 28h1v1h-1zM18 28h1v1h-1zM20 28h1v1h-1zM22 28h2v1h-2zM27 28h1v1h-1z" fill="#0B0A18"></path></svg></div>
+</div>
+
+<p style="position: absolute; left: 56px; top: 962px; margin: 0; font-size: 26px; font-weight: 500; color: #CFC6E8">모든 기도는 휴대폰의 '함께 기도해요'에서 볼 수 있어요</p>
+
+<section aria-label="기도제목" style="position: absolute; left: 56px; top: 184px; width: 884px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+<article style="height: 360px; box-sizing: border-box; padding: 26px 28px; border-radius: 26px; background: rgba(14, 10, 34, 0.82); border: 1px solid rgba(255, 220, 150, 0.18); display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-size: 30px; font-weight: 700; color: #F2C76B">김은혜</p>
+<p style="margin: 0; flex: 1; font-size: 40px; font-weight: 700; line-height: 1.34; color: #FFFFFF">새해에는 가족 모두 건강하고, 아이들이 믿음 안에서 자라게 해 주세요</p>
+<div style="display: flex; align-items: center; gap: 8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2C76B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.4 3.5 9 10l-3.5 4.5L4 18l4 2.5 3.4-4z"></path><path d="M12.6 3.5 15 10l3.5 4.5L20 18l-4 2.5-3.4-4z"></path></svg><span style="font-size: 26px; font-weight: 500; color: #DCD3F2">함께 기도 23</span></div>
+</article>
+<article style="height: 360px; box-sizing: border-box; padding: 26px 28px; border-radius: 26px; background: rgba(14, 10, 34, 0.82); border: 1px solid rgba(255, 220, 150, 0.18); display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-size: 30px; font-weight: 700; color: #F2C76B">익명</p>
+<p style="margin: 0; flex: 1; font-size: 40px; font-weight: 700; line-height: 1.34; color: #FFFFFF">부모님이 건강하시고 새 일터에서 감사가 넘치게 해 주세요</p>
+<div style="display: flex; align-items: center; gap: 8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2C76B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.4 3.5 9 10l-3.5 4.5L4 18l4 2.5 3.4-4z"></path><path d="M12.6 3.5 15 10l3.5 4.5L20 18l-4 2.5-3.4-4z"></path></svg><span style="font-size: 26px; font-weight: 500; color: #DCD3F2">함께 기도 8</span></div>
+</article>
+<article style="height: 360px; box-sizing: border-box; padding: 26px 28px; border-radius: 26px; background: rgba(14, 10, 34, 0.82); border: 1px solid rgba(255, 220, 150, 0.18); display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-size: 30px; font-weight: 700; color: #F2C76B">이요한</p>
+<p style="margin: 0; flex: 1; font-size: 40px; font-weight: 700; line-height: 1.34; color: #FFFFFF">취업을 준비하는 아들에게 좋은 길이 열리게 해 주세요</p>
+<div style="display: flex; align-items: center; gap: 8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2C76B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.4 3.5 9 10l-3.5 4.5L4 18l4 2.5 3.4-4z"></path><path d="M12.6 3.5 15 10l3.5 4.5L20 18l-4 2.5-3.4-4z"></path></svg><span style="font-size: 26px; font-weight: 500; color: #DCD3F2">함께 기도 15</span></div>
+</article>
+<article style="height: 360px; box-sizing: border-box; padding: 26px 28px; border-radius: 26px; background: rgba(14, 10, 34, 0.82); border: 1px solid rgba(255, 220, 150, 0.18); display: flex; flex-direction: column; gap: 10px">
+<p style="margin: 0; font-size: 30px; font-weight: 700; color: #F2C76B">박소망</p>
+<p style="margin: 0; flex: 1; font-size: 40px; font-weight: 700; line-height: 1.34; color: #FFFFFF">교회와 이웃이 함께 웃는 2027년이 되길 기도합니다</p>
+<div style="display: flex; align-items: center; gap: 8px"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2C76B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.4 3.5 9 10l-3.5 4.5L4 18l4 2.5 3.4-4z"></path><path d="M12.6 3.5 15 10l3.5 4.5L20 18l-4 2.5-3.4-4z"></path></svg><span style="font-size: 26px; font-weight: 500; color: #DCD3F2">함께 기도 11</span></div>
+</article>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"lit":{"editor":"range","min":0,"max":619,"step":1,"default":240,"section":"기도의 나무"},"fullAt":{"editor":"int","min":50,"max":619,"default":500,"section":"기도의 나무"},"$preview":{"width":1920,"height":1080}}'>
+class Component extends DCLogic {
+  table() {
+    if (this._t) return this._t;
+    var P = [[1566,496],[1846,423],[1184,377],[1751,566],[1584,324],[1663,501],[1409,403],[1364,436],[979,484],[1574,277],[1077,576],[1331,640],[1634,533],[1150,594],[910,454],[957,554],[1347,494],[1667,413],[1137,617],[1181,466],[1516,279],[1124,576],[1397,309],[1710,333],[1531,377],[1664,534],[1603,720],[1530,614],[1604,624],[1284,286],[1669,291],[1166,424],[1174,394],[1639,316],[1659,650],[1600,267],[1631,657],[1293,569],[1614,600],[1879,647],[1236,273],[1116,401],[1710,706],[1041,621],[1429,473],[1211,347],[1626,633],[986,620],[1120,501],[916,570],[1610,429],[1369,573],[1093,421],[1123,653],[1459,503],[1339,236],[1563,586],[1674,517],[1723,291],[1196,600],[1053,583],[1023,637],[1506,610],[1459,333],[1581,234],[1209,284],[1647,357],[1146,421],[1507,310],[1184,327],[1086,397],[1511,561],[1120,526],[1643,551],[1800,596],[1489,393],[1234,327],[1681,584],[1077,657],[1774,320],[1763,583],[1309,501],[1396,531],[1560,627],[1186,410],[1897,499],[1373,599],[1287,679],[1424,563],[1886,621],[1256,354],[1837,443],[1343,523],[974,604],[1287,311],[1460,254],[1816,444],[1190,621],[1581,484],[1067,389],[1561,664],[1886,461],[1140,364],[1709,443],[1281,246],[1377,277],[1783,436],[1284,591],[1399,381],[910,631],[1593,579],[1766,520],[1446,381],[1587,659],[1441,613],[1803,429],[896,574],[1223,570],[1754,324],[1251,564],[1417,530],[1637,504],[1123,436],[1457,399],[1330,357],[1329,410],[1300,423],[1010,706],[1450,271],[1431,406],[1616,509],[1261,606],[1493,414],[1746,464],[1873,520],[1799,667],[921,611],[1570,256],[1727,450],[1790,550],[1201,391],[1250,626],[1250,737],[1490,366],[1586,296],[1600,469],[1247,309],[1706,640],[1577,676],[1270,323],[1243,587],[1454,420],[1347,417],[1070,530],[1699,594],[1683,683],[1411,586],[1626,691],[1843,517],[1451,293],[1259,676],[1281,540],[1903,444],[1833,464],[1821,547],[1036,486],[1430,493],[1483,346],[1560,407],[1540,263],[1306,640],[1103,540],[1469,466],[1849,617],[1869,706],[1613,333],[1700,316],[1137,464],[1810,650],[1424,281],[1159,406],[1753,400],[1283,497],[1509,341],[1204,661],[1034,706],[1481,256],[1250,391],[1707,353],[1679,489],[1344,443],[1513,389],[1047,549],[1829,681],[1069,417],[1611,449],[999,419],[917,654],[1687,544],[1423,374],[1497,267],[1286,441],[1520,456],[1350,610],[1633,574],[1713,567],[1716,474],[1627,300],[940,666],[1781,607],[1051,471],[1654,431],[1796,486],[1771,624],[1103,654],[1829,659],[1801,630],[1411,457],[1286,721],[1583,410],[1406,510],[1707,543],[1066,486],[1466,441],[1370,454],[950,577],[1244,441],[1496,577],[1531,539],[1021,439],[1293,266],[1520,493],[1751,630],[1834,640],[1581,454],[1713,619],[1386,259],[1556,464],[1291,656],[1853,463],[1211,411],[1270,267],[1117,673],[1556,441],[1413,259],[1304,289],[1373,527],[1140,489],[1040,377],[1007,456],[1457,483],[1191,556],[1690,294],[1439,249],[1606,300],[1290,520],[1303,246],[1374,340],[1216,629],[1751,687],[1549,390],[1270,301],[1344,686],[1057,653],[1390,474],[1547,244],[1156,351],[981,533],[1219,371],[1643,611],[1720,370],[1733,624],[959,660],[1434,584],[1869,477],[1484,613],[1451,573],[1656,573],[1040,686],[1743,489],[1771,541],[1769,413],[1600,523],[1034,573],[1141,640],[1773,461],[1677,346],[1224,517],[1116,631],[1547,566],[1636,336],[1031,464],[1849,494],[1239,367],[1727,693],[971,643],[1414,237],[1546,524],[1727,546],[1516,519],[1276,626],[1501,477],[1103,614],[1544,593],[1791,733],[1881,564],[1347,277],[1249,717],[1257,249],[1726,650],[1244,541],[1314,370],[950,640],[1693,524],[1700,659],[1070,627],[1299,359],[1900,644],[1266,507],[946,537],[1739,509],[1677,633],[1701,504],[1204,329],[1263,531],[1796,509],[1843,580],[1080,604],[1269,657],[1660,310],[1244,521],[1737,599],[1726,717],[1180,494],[1003,506],[1807,564],[1056,733],[943,484],[1183,526],[1529,576],[1833,563],[1411,354],[1323,516],[1773,349],[1013,577],[1536,443],[1203,480],[1320,610],[1574,431],[1139,510],[1159,624],[1307,400],[1319,657],[1834,406],[1630,443],[1323,430],[1057,701],[1163,650],[1407,291],[1333,379],[1790,333],[1820,583],[1330,541],[1537,353],[1371,393],[1051,401],[1474,409],[1263,584],[1014,551],[1157,284],[1267,401],[1863,446],[961,446],[1010,476],[1433,343],[1280,471],[1770,657],[1649,631],[1624,387],[1349,587],[1099,519],[1354,306],[1550,287],[1229,493],[1161,467],[1661,473],[953,601],[1103,471],[1804,534],[1824,623],[1641,724],[1087,691],[1851,537],[1731,334],[1593,696],[1606,541],[1823,514],[1826,427],[1207,306],[1364,473],[889,627],[941,437],[990,437],[1866,420],[1043,529],[1391,569],[1796,454],[1500,233],[1296,619],[1261,454],[1614,563],[1654,330],[1277,419],[1431,451],[1666,613],[1693,613],[1227,397],[1754,436],[1784,640],[1784,526],[1080,501],[1813,464],[1253,489],[1716,671],[1199,500],[1517,416],[1646,456],[1647,401],[1686,429],[1169,603],[1776,503],[1589,507],[1041,427],[974,420],[1110,590],[1466,360],[1454,236],[999,637],[1533,476],[1451,456],[1599,383],[1586,617],[1053,603],[1854,557],[1341,561],[1409,480],[1667,669],[1370,551],[1063,456],[1223,603],[1027,516],[913,591],[1630,413],[1273,383],[1887,423],[1679,317],[1267,436],[1589,347],[1560,606],[1431,431],[1584,546],[1519,254],[1081,551],[1569,564],[1170,557],[1377,420],[1107,691],[1580,636],[1754,737],[1236,474],[1499,543],[1123,337],[1569,526],[1693,563],[1540,419],[1164,333],[1783,399],[1300,550],[1371,496],[1410,549],[1514,436],[1481,487],[1673,563],[1746,381],[1126,381],[1574,383],[1000,689],[1307,673],[1074,716],[1900,477],[1290,334],[1224,427],[930,634],[1321,220],[1544,640],[1687,451],[1720,516],[1443,533],[1303,483],[974,584],[1580,597],[1320,307],[1214,551],[1139,400],[1379,299],[1139,546],[927,473],[997,561],[1179,301],[1737,360],[1299,381],[1160,489],[899,607],[1414,333],[1160,521],[1897,599],[1724,314],[1547,503],[1609,659],[1023,616],[1481,556],[1287,400],[1120,481],[1044,449],[1683,369],[1380,369],[1340,464],[1273,693],[1004,531],[1299,706],[1617,281],[1129,596],[1310,461],[1397,437],[1760,609],[1623,479],[1339,667],[1083,473],[1144,571],[1789,377],[1463,523],[1663,370],[1831,603],[1107,324],[1824,494],[1103,491],[880,590],[1181,357],[1609,409],[1394,344],[1890,663],[1707,421],[1489,443],[977,563],[1767,711],[1356,374],[1864,629],[931,556],[1356,247],[1477,299],[1753,346],[1274,361],[1896,526],[1316,587],[1747,666],[934,589],[1520,596],[1069,437],[1100,564],[1557,354],[1200,431],[1007,604],[1400,604],[1893,549],[1683,394],[1876,496],[1307,441],[1514,367],[1013,393],[939,457],[994,589],[1139,326],[971,464],[1154,383],[1480,536],[1644,591],[1733,399],[1787,579],[1233,293],[1819,700],[1850,651],[1029,593],[1877,584],[1467,596],[1163,670],[1464,314],[1199,453],[1346,394],[1150,303],[1849,699],[1646,380],[1733,576],[1226,447],[1696,479],[1326,266],[1751,546],[1746,527],[1866,600],[1056,509],[1206,526],[1094,634],[1524,236],[1113,354],[1803,407],[1031,409],[1711,389],[1734,421],[1550,684],[1324,479]];
+    var seed = 7531;
+    var rand = function () { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+    this._t = P.map(function (p, i) {
+      return { x: p[0], y: p[1], k: rand(), o: 0.62 + rand() * 0.38, tw: i % 3 === 0, d: 2.6 + rand() * 3.2, dl: -rand() * 6 };
+    });
+    return this._t;
+  }
+  renderVals() {
+    var T = this.table();
+    var lit = Math.max(0, Math.min(T.length, Math.round(this.props.lit ?? 240)));
+    var fullAt = Math.max(1, this.props.fullAt ?? 500);
+    var lights = [];
+    for (var i = 0; i < lit; i++) {
+      var t = T[i];
+      var fresh = i >= lit - 5;
+      var s = fresh ? 46 : Math.round(14 + t.k * 16);
+      var a = fresh ? 'pop 1.8s ease-out ' + ((i - lit + 5) * 0.5).toFixed(1) + 's both' : (t.tw ? 'twinkle ' + t.d.toFixed(1) + 's ease-in-out ' + t.dl.toFixed(1) + 's infinite' : 'none');
+      lights.push({ x: t.x - s / 2, y: t.y - s / 2, s: s, o: fresh ? 1 : t.o.toFixed(2), a: a });
+    }
+    var rising = [];
+    [0, 1].forEach(function (j) {
+      var t = T[lit + j];
+      if (!t) return;
+      rising.push({ p: 'M1429 1010 C 1429 860, ' + t.x + ' ' + (t.y + 240) + ', ' + (t.x - 11) + ' ' + (t.y - 11), dl: j * 3 });
+    });
+    var f = Math.min(1, lit / fullAt);
+    return {
+      lights: lights,
+      rising: rising,
+      stars: [{"x":973,"y":241,"r":1.9,"o":0.43,"d":6.5,"dl":-2.3},{"x":1089,"y":155,"r":1.4,"o":0.74,"d":3.8,"dl":-1.3},{"x":1129,"y":190,"r":1.7,"o":0.78,"d":5.2,"dl":-4.1},{"x":1169,"y":206,"r":2.5,"o":0.66,"d":6.9,"dl":-5.4},{"x":1265,"y":42,"r":1.8,"o":0.42,"d":3.6,"dl":-0.4},{"x":1268,"y":23,"r":2.1,"o":0.67,"d":3.3,"dl":-2.1},{"x":1053,"y":233,"r":1.8,"o":0.62,"d":6.7,"dl":-2.0},{"x":1375,"y":52,"r":1.7,"o":0.62,"d":6.3,"dl":-2.7},{"x":1017,"y":53,"r":2.4,"o":0.5,"d":3.8,"dl":-5.9},{"x":1069,"y":192,"r":1.9,"o":0.42,"d":6.4,"dl":-1.8},{"x":1373,"y":170,"r":1.5,"o":0.72,"d":5.1,"dl":-1.1},{"x":1144,"y":111,"r":2.0,"o":0.58,"d":5.2,"dl":-3.0},{"x":1249,"y":100,"r":2.3,"o":0.68,"d":3.7,"dl":-4.7},{"x":1160,"y":183,"r":2.1,"o":0.63,"d":3.7,"dl":-4.6},{"x":1144,"y":62,"r":2.6,"o":0.79,"d":3.7,"dl":-5.4},{"x":1349,"y":93,"r":2.1,"o":0.46,"d":6.6,"dl":-0.0},{"x":1342,"y":56,"r":2.1,"o":0.49,"d":4.2,"dl":-3.1},{"x":1320,"y":152,"r":1.9,"o":0.72,"d":5.6,"dl":-2.2},{"x":1105,"y":180,"r":2.1,"o":0.6,"d":6.8,"dl":-5.8},{"x":1319,"y":20,"r":1.9,"o":0.5,"d":6.7,"dl":-3.2},{"x":984,"y":144,"r":2.2,"o":0.78,"d":4.0,"dl":-0.2},{"x":1234,"y":178,"r":2.3,"o":0.48,"d":5.0,"dl":-6.0}],
+      haloO: (0.2 + 0.8 * f).toFixed(2),
+      count: lit.toLocaleString('ko-KR'),
+      countLabel: lit >= fullAt ? '개의 기도가 나무를 가득 채웠습니다' : '개의 기도가 빛이 되었습니다'
+    };
+  }
+}
+</script>
+</body>
+</html>

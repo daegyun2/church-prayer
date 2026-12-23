@@ -437,34 +437,28 @@ function ExportPanel() {
   );
 }
 
-/** 기도의 나무 기준 숫자 (LED 가운데 나무) */
+/** 기도의 나무 기준 숫자 (LED 나무 그림, 2026-12-24 개편) */
 function TreeSettings({ event, onPatch, busy }: { event: AdminEvent; onPatch: (patch: Partial<EventSettings>) => void; busy: boolean }) {
-  const [every, setEvery] = useState(String(event.settings.tree_branch_every));
   const [fullAt, setFullAt] = useState(String(event.settings.tree_full_at));
   useEffect(() => {
-    setEvery(String(event.settings.tree_branch_every));
     setFullAt(String(event.settings.tree_full_at));
-  }, [event.settings.tree_branch_every, event.settings.tree_full_at]);
-  const e = Number(every);
+  }, [event.settings.tree_full_at]);
   const f = Number(fullAt);
-  const valid = Number.isInteger(e) && e >= 1 && e <= 500 && Number.isInteger(f) && f >= 1 && f <= 1200;
-  const changed = e !== event.settings.tree_branch_every || f !== event.settings.tree_full_at;
+  const valid = Number.isInteger(f) && f >= 1 && f <= 1200;
+  const changed = f !== event.settings.tree_full_at;
   return (
     <Panel title="기도의 나무">
       <p className="mb-3 text-[14px] text-ink-sub">
-        승인된 기도 1건마다 불빛이 하나 켜집니다. 아래 숫자만큼 모이면 가지 하나 전체가, 전체 기준을 넘으면 나무 전체가 빛납니다 (가지는 6개).
-        LED 주소 뒤에 <code>?tree=180</code>을 붙이면 그 숫자로 미리 볼 수 있습니다.
+        접수된 기도 1건마다 나무에 불빛이 하나 켜집니다(승인 전부터, 숨기거나 삭제하면 꺼짐). 불빛 자리는 640곳입니다.
+        아래 숫자에 이르면 나무 뒤 빛이 가장 밝아지고, LED 문구가 &lsquo;나무를 가득 채웠습니다&rsquo;로 바뀝니다.
+        LED 주소 뒤에 <code>?tree=240</code>을 붙이면 그 숫자로 미리 볼 수 있습니다.
       </p>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
-          가지 하나 (개)
-          <input className={`${input} max-w-[120px]`} type="number" min={1} max={500} value={every} onChange={(ev) => setEvery(ev.target.value)} />
-        </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
           나무 전체 (개)
           <input className={`${input} max-w-[120px]`} type="number" min={1} max={1200} value={fullAt} onChange={(ev) => setFullAt(ev.target.value)} />
         </label>
-        <Btn disabled={busy || !valid || !changed} onClick={() => onPatch({ tree_branch_every: e, tree_full_at: f })}>
+        <Btn disabled={busy || !valid || !changed} onClick={() => onPatch({ tree_full_at: f })}>
           적용
         </Btn>
       </div>

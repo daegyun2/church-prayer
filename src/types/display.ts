@@ -18,8 +18,8 @@ export interface DisplaySettings {
   slogan_verse: string; // 예: (롬 1:16)
   church_tagline: string; // 예: 예수님의 생명이 약동하는
   prayer_page_sec: number; // 기도 카드 한 화면(4장) 보여 주는 시간
-  tree_branch_every: number; // 불빛 몇 개마다 가지 하나가 빛나는지
-  tree_full_at: number; // 불빛 몇 개부터 나무 전체가 빛나는지
+  tree_branch_every?: number; // 2026-12-24부터 쓰지 않음 (나무 그림 개편)
+  tree_full_at: number; // 이 수에 이르면 후광 최대 + '나무를 가득 채웠습니다' (기본 500)
   amen_enabled?: boolean; // '함께 기도합니다' 켜짐
 }
 

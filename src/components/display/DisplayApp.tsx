@@ -1,19 +1,21 @@
 'use client';
 
-// 본당 LED 송출 화면 (CLAUDE.md 5-2, 시안 docs/design/pastor-main.png · pastor-live.png)
-// 모드: guide(접속 안내) | live(기도 카드 + 기도의 나무 + 응원댓글) | prayer_full(합심기도: 기도 카드 크게) | closing(마무리)
+// 본당 LED 송출 화면 (CLAUDE.md 5-2, 2026-12-24 그림 나무 개편: docs/design/led-live-reference.html · led-guide-reference.html)
+// 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(기도 카드 2×2 + 오른쪽 나무 + 떠오르는 응원 댓글)
+//       | prayer_full(합심기도: 카드 넓게, 응원 댓글 없음) | closing(마무리: 나무 가운데, 불빛 전부)
+// - 나무 그림(TreeScene)은 모드가 바뀌어도 계속 떠 있고 위치만 옮긴다 → 접속 안내 → 실시간 전환 때 오른쪽으로 부드럽게 이동하며 불빛이 켜짐
 // - 기도제목: 카드 4장씩 pageSec초마다, 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
-// - 응원댓글: 최신 위주 (밀린 것은 건너뜀)
-// - 기도의 나무: 승인된 기도 1건 = 불빛 1개
+// - 응원 댓글: 최신 위주 (밀린 것은 건너뜀)
+// - 기도의 나무: 접수된 기도 1건 = 불빛 1개 (counts.lit: 승인 대기 + 승인, 숨김·삭제 제외)
 
 import { tabTitle } from '@/lib/eventText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChatStream } from '@/components/display/ChatStream';
-import { BottomBar, ClosingScreen, GlassPanel, GuideScreen, PanelIcons, treePreview } from '@/components/display/DisplayScreens';
-import { PrayerCards } from '@/components/display/PrayerCards';
-import { PrayerTree } from '@/components/display/PrayerTree';
-import { Grass, Sky } from '@/components/display/Scenery';
+import { ChatRise } from '@/components/display/ChatRise';
+import { ClosingOverlay, GuideOverlay, LiveOverlay, treePreview } from '@/components/display/DisplayScreens';
+import { PrayerGrid } from '@/components/display/PrayerGrid';
 import { Stage } from '@/components/display/Stage';
+import { TreeScene } from '@/components/display/TreeScene';
+import { TREE_SHIFT_FULL, TREE_SHIFT_LIVE } from '@/lib/display/treeLights';
 import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
@@ -25,11 +27,12 @@ import type { DisplayState } from '@/types/display';
 const CURSOR_FLUSH_MS = 2000;
 const SAFETY_RELOAD_MS = 15_000;
 
-// 실시간 화면 배치 (1920×1080)
-const PANEL_Y = 34;
-const PANEL_H = 800;
-const LIVE_PANEL_W = 772;
-const FULL_PANEL_W = 1240;
+// 실시간 화면 배치 (1920×1080, 기준 led-live-reference)
+const GRID_X = 56;
+const GRID_Y = 184;
+const GRID_H = 744; // 카드 2줄 × 360 + 간격 24
+const LIVE_GRID_W = 884; // 카드 한 장 430
+const FULL_GRID_W = 1120;
 
 async function fetchState(): Promise<DisplayState | null> {
   try {
@@ -191,30 +194,27 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
 
   useWakeLock(true);
 
-  const icons = PanelIcons();
   const cardsActive = mode === 'live' || mode === 'prayer_full';
-  const chatShown = mode === 'live' && s.chat_visible;
   const full = mode === 'prayer_full';
-  const panelW = full ? FULL_PANEL_W : LIVE_PANEL_W;
-  const cardFont = Math.round(s.prayer_font_px * (full ? 0.86 : 0.72));
-  const innerH = PANEL_H - 152 - 54;
+  const chatShown = mode === 'live' && s.chat_visible;
+  const lit = treePreview() ?? state.counts.lit ?? state.counts.approved;
+  const shift = mode === 'live' ? TREE_SHIFT_LIVE : full ? TREE_SHIFT_FULL : 0;
 
   return (
     <>
       <Stage>
-        {(mode === 'live' || mode === 'prayer_full') && (
-          <>
-            <Sky variant="night" glowX={full ? 1590 : 960} />
-            <Grass top={846} height={60} />
+        <TreeScene shift={shift} lit={lit} fullAt={s.tree_full_at || 500} showLights={mode !== 'guide'} dimLeft={cardsActive} />
 
-            <GlassPanel x={34} y={PANEL_Y} w={panelW} h={PANEL_H} icon={icons.prayer} titleWhite={full ? '합심' : '실시간'} titleYellow="기도제목">
-              <PrayerCards
+        {cardsActive && (
+          <>
+            <LiveOverlay state={state} lit={lit} full={full} wallOpen={s.amen_enabled !== false && s.prayer_open} />
+            <div className="absolute" style={{ left: GRID_X, top: GRID_Y }}>
+              <PrayerGrid
                 feeder={prayerFeeder}
-                playing={cardsActive && s.prayer_playing}
+                playing={s.prayer_playing}
                 pageSec={s.prayer_page_sec}
-                fontPx={cardFont}
-                width={panelW - 56}
-                height={innerH}
+                width={full ? FULL_GRID_W : LIVE_GRID_W}
+                height={GRID_H}
                 onShown={onPrayerShown}
                 onExit={onPrayerExit}
                 onPage={onPrayerPage}
@@ -222,38 +222,13 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 amens={s.amen_enabled !== false ? amens : undefined}
                 emptyText="기도제목을 기다리고 있습니다"
               />
-            </GlassPanel>
-
-            <div style={{ display: chatShown ? 'block' : 'none' }}>
-              <GlassPanel x={1920 - 34 - LIVE_PANEL_W} y={PANEL_Y} w={LIVE_PANEL_W} h={PANEL_H} icon={icons.chat} titleWhite="실시간" titleYellow="응원댓글">
-                <ChatStream
-                  tail={chatTail}
-                  playing={chatShown && s.chat_playing}
-                  fontPx={s.chat_font_px}
-                  height={innerH}
-                  onShown={onChatShown}
-                  seqsRef={chatOnScreen}
-                />
-              </GlassPanel>
             </div>
-
-            {/* 기도의 나무 (패널 사이 가운데, 합심기도에서는 오른쪽 크게). 패널 위에 그려 불빛이 가리지 않게 */}
-            <div className="absolute" style={full ? { left: 1590 - 290, top: 868 - 580 } : { left: 960 - 165, top: 862 - 330 }}>
-              <PrayerTree
-                size={full ? 580 : 330}
-                lit={treePreview() ?? state.counts.lit ?? state.counts.approved}
-                every={s.tree_branch_every}
-                fullAt={s.tree_full_at}
-                lightScale={full ? 1.4 : 2.1}
-              />
-            </div>
-
-            <BottomBar state={state} />
+            {chatShown && <ChatRise tail={chatTail} playing={s.chat_playing} onShown={onChatShown} seqsRef={chatOnScreen} />}
           </>
         )}
 
-        {mode === 'guide' && <GuideScreen state={state} />}
-        {mode === 'closing' && <ClosingScreen state={state} />}
+        {mode === 'guide' && <GuideOverlay state={state} />}
+        {mode === 'closing' && <ClosingOverlay state={state} lit={lit} />}
 
         {!connected && <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="서버 연결 재시도 중" />}
       </Stage>

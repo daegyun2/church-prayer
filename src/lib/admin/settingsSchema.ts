@@ -32,7 +32,6 @@ export const SETTINGS_RULES: Record<string, Rule> = {
   slogan_verse: { type: 'textOrEmpty', max: 30 },
   church_tagline: { type: 'textOrEmpty', max: 40 },
   prayer_page_sec: { type: 'int', min: 3, max: 30 },
-  tree_branch_every: { type: 'int', min: 1, max: 500 },
   tree_full_at: { type: 'int', min: 1, max: 1200 },
   amen_enabled: { type: 'bool' },
   member_enabled: { type: 'bool' },

@@ -2475,3 +2475,89 @@ GRANT EXECUTE ON FUNCTION public.submit_prayer(TEXT, UUID, TEXT, TEXT, BOOLEAN, 
 GRANT EXECUTE ON FUNCTION public.get_my_prayers(TEXT, UUID) TO anon;
 GRANT EXECUTE ON FUNCTION public.touch_participant(TEXT, UUID) TO anon;
 GRANT EXECUTE ON FUNCTION public.get_prayer_wall(UUID, BIGINT, BIGINT, BOOLEAN, BOOLEAN) TO anon;
+
+-- ============================================================
+-- 10. 고친 글 승인 방지 (2026-12-24, migrations/202612241100_approve_versioned.sql)
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION public.approve_prayers_checked(p_event_slug TEXT, p_seqs BIGINT[], p_versions INTEGER[])
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_event_id UUID;
+  v_settings JSONB;
+  v_i INTEGER;
+  v_count INTEGER := 0;
+  v_stale BIGINT[] := '{}';
+  v_status TEXT;
+BEGIN
+  IF p_seqs IS NULL OR p_versions IS NULL OR cardinality(p_seqs) <> cardinality(p_versions) THEN
+    RAISE EXCEPTION 'seqs and versions must have the same length';
+  END IF;
+  SELECT g.event_id, g.settings INTO v_event_id, v_settings FROM public.get_event_with_settings(p_event_slug) g;
+  IF v_event_id IS NULL THEN
+    RETURN jsonb_build_object('changed', 0, 'stale', '[]'::JSONB);
+  END IF;
+
+  -- seq 순서대로 (승인 순서 = 송출 순서)
+  FOR v_i IN SELECT i FROM generate_subscripts(p_seqs, 1) i ORDER BY p_seqs[i] LOOP
+    UPDATE public.prayers
+    SET status = 'approved',
+        approved_seq = CASE WHEN display_status = 'displayed' AND approved_seq IS NOT NULL
+                            THEN approved_seq ELSE nextval('public.approval_seq') END,
+        approved_at = NOW(),
+        display_status = CASE WHEN display_status = 'displayed' THEN 'displayed'
+                              ELSE public.prayer_display_status_for(content_public, v_settings) END
+    WHERE event_id = v_event_id AND seq = p_seqs[v_i] AND status = 'pending' AND edit_count = p_versions[v_i];
+    IF FOUND THEN
+      v_count := v_count + 1;
+    ELSE
+      -- 아직 대기 중인데 버전이 다르면 '고쳐진 글'. 다른 관리자가 먼저 승인·숨긴 글은 조용히 건너뜀(기존 규칙)
+      SELECT status INTO v_status FROM public.prayers WHERE event_id = v_event_id AND seq = p_seqs[v_i];
+      IF v_status = 'pending' THEN
+        v_stale := v_stale || p_seqs[v_i];
+      END IF;
+    END IF;
+  END LOOP;
+  RETURN jsonb_build_object('changed', v_count, 'stale', to_jsonb(v_stale));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.approve_prayers_checked(TEXT, BIGINT[], INTEGER[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_prayers_checked(TEXT, BIGINT[], INTEGER[]) TO service_role;
+
+-- ============================================================
+-- 11. LED 나무 그림 개편 (2026-12-24, migrations/202612241200_tree_picture.sql)
+-- ============================================================
+CREATE OR REPLACE FUNCTION public.default_event_settings()
+RETURNS JSONB
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public
+AS $$
+  SELECT '{
+    "prayer_open": false, "chat_open": false,
+    "prayer_moderation": "approval", "chat_moderation": "auto",
+    "private_content_display": "hide",
+    "display_mode": "guide",
+    "prayer_playing": true, "chat_playing": true, "chat_visible": true,
+    "prayer_font_px": 44, "chat_font_px": 30,
+    "prayer_speed": 40, "chat_speed": 60,
+    "prayer_repeat": true,
+    "prayer_max_len": 500, "chat_max_len": 100,
+    "retention_until": null,
+    "event_name": "송구영신예배", "church_name": "첨단겨자씨교회",
+    "slogan_label": "2027년 표어", "slogan_highlight": "복음의 능력", "slogan_verse": "(롬 1:16)",
+    "church_tagline": "예수님의 생명이 약동하는",
+    "prayer_page_sec": 5,
+    "tree_full_at": 500, "amen_enabled": true,
+    "member_enabled": false }'::jsonb
+$$;
+
+-- 기존 행사: 가지 기준 지우고 나무 전체 기준을 500으로 (300 그대로였던 경우만)
+UPDATE public.events
+SET settings = (settings - 'tree_branch_every')
+  || CASE WHEN COALESCE((settings->>'tree_full_at')::INT, 300) = 300 THEN '{"tree_full_at": 500}'::JSONB ELSE '{}'::JSONB END;

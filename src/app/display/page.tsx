@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { DisplayApp } from '@/components/display/DisplayApp';
-import { brush } from '@/app/displayFonts';
 import { DISPLAY_COOKIE_NAME, isDisplayToken } from '@/lib/server/displayAuth';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +33,7 @@ export default async function DisplayPage({
     );
   }
   return (
-    <div className={brush.variable}>
+    <div>
       <DisplayApp />
     </div>
   );
