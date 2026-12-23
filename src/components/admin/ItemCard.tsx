@@ -40,7 +40,8 @@ export function ItemCard({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px]">
             <span className="font-bold text-ink">{item.author_name}</span>
             {!item.name_public && <Tag>익명 요청</Tag>}
-            {kind === 'prayer' && item.content_public === false && <Tag tone="accent">비공개 기도</Tag>}
+            {kind === 'prayer' && item.content_public === false && <Tag tone="accent">담당자만 보기</Tag>}
+            {kind === 'prayer' && item.edited_at && <Tag tone="warn">본인이 고침 {formatKst(item.edited_at)}</Tag>}
             <Tag tone={item.status === 'pending' ? 'warn' : 'plain'}>{label}</Tag>
             <span className="text-ink-sub">
               #{item.seq} · {formatKst(item.created_at)}

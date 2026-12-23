@@ -30,6 +30,8 @@
 | 승인 모드 송출 순서 | **승인한 순서** (`approved_seq`) |
 | 자동 모드 송출 순서 | 서버 접수 순서 (자동 모드에서는 INSERT 시점에 `approved_seq` 부여) |
 | 기도제목 글자 수 | **최대 500자** (줄바꿈 포함). 채팅 최대 100자(설정으로 변경 가능) |
+| 기도제목 개수 | **기기당 1개** (2026-12-24). 서버(`submit_prayer`)에서 막는다. 고치기는 승인 대기 중에만(`edit_prayer`), 고쳐도 다시 승인 대기. 숨김·삭제된 기도도 다시 쓸 수 없음 |
+| 기도응답 기록 `/my` | **이번 행사에서는 끔** (2026-12-24). 코드는 두고 `settings.member_enabled`(기본 `false`)로 끈다. 꺼지면 링크·동의 문구·안내에서 빠지고 `/api/member/*`는 404 |
 | LED 화면 | **16:9, 1920×1080 무대 기준** → 실제 해상도에 `transform: scale()`로 맞춤 |
 | 사용자 식별 | 회원가입 없음. 기기 UUID(localStorage) + 이름(최초 1회 입력) |
 | 관리자 기기 | PC + **태블릿/폰** → 관리자 화면은 반응형, 버튼 크게 |
@@ -66,7 +68,7 @@
 | `/` | 성도용 모바일 화면 (QR 진입) | 없음 (기기 UUID) |
 | `/display` | 본당 LED 송출 화면 | `DISPLAY_KEY` (`/display?key=...` 최초 접속 시 HttpOnly 쿠키로 저장) |
 | `/admin` | 관리자 화면 (PC/태블릿/폰) | 관리자 비밀번호 + HttpOnly 세션 쿠키 |
-| `/my` | 기도응답 기록 (2027년 한 해, 2026-12-23 추가) | 휴대폰 번호 + 본인이 정한 4자리 PIN + HttpOnly 쿠키 (`cp_member`) |
+| `/my` | 기도응답 기록 (2026-12-23 추가, **2026-12-24부터 `member_enabled`로 꺼 둠**) | 휴대폰 번호 + 본인이 정한 4자리 PIN + HttpOnly 쿠키 (`cp_member`) |
 
 ### 데이터 흐름
 
@@ -103,6 +105,7 @@
       "prayer_repeat": true,
       "prayer_max_len": 500, "chat_max_len": 100,
       "retention_until": null,
+      "member_enabled": false,
       "event_name": "송구영신예배", "church_name": "첨단겨자씨교회"
     }
     ```
@@ -135,7 +138,8 @@
 ### RPC (모두 `SECURITY DEFINER`, `search_path = public`)
 
 - `submit_prayer(p_event_slug, p_participant_id, p_name, p_content, p_name_public, p_content_public, p_client_request_id)`
-  - 검증: 접수 오픈 여부, 차단 여부, 동의 여부, 길이 1~500, participant 기준 속도 제한(예: 10초 1건)
+  - 검증: 접수 오픈 여부, 차단 여부, 동의 여부, 길이 1~500, **기기당 1개**(참가자 행 잠금 뒤 확인, 이미 있으면 `already_sent` + 기존 기도 반환. 2026-12-24에 10초 속도 제한 대신)
+- `edit_prayer(p_event_slug, p_participant_id, p_seq, p_content, p_name_public, p_content_public)`: 본인 기도 + `pending`일 때만(아니면 `not_editable`), 3초 속도 제한, 금칙어 다시 검사, `edited_at`·`edit_count`. 관리자 카드에 '본인이 고침' 표시
   - `client_request_id` 중복이면 **기존 행을 그대로 반환**(에러 아님) → 재전송 중복 방지
   - 금칙어/개인정보 패턴 → `flagged=true`, `flag_reasons` 기록
   - moderation이 `auto`이고 flagged가 아니면 바로 `approved` + `approved_seq` 부여, 아니면 `pending`
@@ -152,6 +156,7 @@
 
 - 모든 테이블 RLS ON, `anon`은 기본 전면 차단
 - **예외: `chat_feed` SELECT, `realtime_signals` SELECT, `prayer_cards` SELECT(2026-12-23)만 anon 허용**
+  - `prayer_cards`는 `prayer_wall_open(event_id)` = 기도 접수 열림 AND `amen_enabled`일 때만 보인다(2026-12-24). 마감하거나 '함께 기도하기'를 끄면 목록도 닫힘. `get_prayer_wall`도 `open:false`면 카드를 주지 않는다
   - `prayer_cards`는 LED에 나가는 것과 같은 정보만: 승인된 **공개** 기도의 표시 이름(익명은 '익명')·내용·시각·공감 수. 비공개 기도는 행 자체가 없고, 숨기면 내용을 비운 '빠짐' 행만 남는다
 - anon EXECUTE: `touch_participant`, `amen_prayer`(공감, 기기당 1초 1번·분당 30번), `get_prayer_wall`(STABLE GET, 바뀐 카드+공감 수), `get_my_prayers`(STABLE GET, 내 기도 상태만·내용 없음). 나머지 RPC는 `REVOKE ... FROM anon, authenticated`
 - 공감은 `prayer_cards` 한 행만 갱신하고 `realtime_signals`를 건드리지 않는다. 커서는 잠금 없는 시퀀스 `card_rev_seq`(rev: 카드 변경, crev: 공감 수 변경)
@@ -166,8 +171,14 @@
 
 - **디자인은 `docs/DESIGN.md`를 따른다** (색·글자·간격·아이콘·UX 문구. Tailwind 토큰 이름도 DESIGN.md 그대로)
 - 최초 접속: **개인정보 수집·이용·공개 동의** → 이름 입력(1회) → 이후 localStorage로 유지. 이름은 기도제목·채팅에 공통 사용, 화면 상단에서 수정 가능
-- 레이아웃: 상단(행사명·표어·이름) / 중앙(기도제목 입력, 이름 공개 토글, 내용 공개 토글, 전송) / 하단(채팅 피드 + 입력 + 전송)
-- 기도제목: 500자 카운터, 줄바꿈 지원, 여러 번 전송 가능, 전송 완료 안내를 크게, 전송 후 입력란 접기/펼치기
+- **사용 상황 (2026-12-24)**: 예배 끝 무렵 기도카드 받는 줄에서 20~30분, 서서 한 손으로, 60~70대 다수. 설명 없이 30초 안에 첫 기도
+- **탭 없는 한 화면** (위→아래): ① 기도제목 쓰기(가장 크게, 실명/익명 + 보내기는 화면 아래 고정, 쓰는 칸이 보일 때만·자판 위) → 보낸 뒤에는 그 자리에 **내 기도**(빛이 켜졌어요 / 승인 대기·앞에 N개·약 M분·화면에 나왔어요 / [고치기]는 승인 대기일 때만 / [내 기도카드 저장]) ② 함께 기도해요(카드 + 🙏, 접수 열림·공감 켜짐일 때만) ③ 응원 댓글(빠른 응원 4개 + 직접 쓰기)
+- 첫 진입은 이름 한 칸 + 동의 체크 하나. 긴 동의 문구는 '자세히 보기'로 접음. 보관 기한은 `retention_until`(실제 행사 기본 2027-01-31)
+- '담당자만 보기'는 작은 체크로 남김(= `content_public=false`)
+- 기도제목: 500자 카운터, 줄바꿈, **기기당 1개**. 쓰던 글·선택은 바뀔 때마다 localStorage에 저장(새로고침·나갔다 와도 남음). 폰 저장이 없으면 `/api/public/prayer/mine`으로 한 번 되찾음
+- 예상 시간 = ⌈(앞 N+1) / 실제 한 화면 장수⌉ × 넘김 초 × 1.2, 넉넉하게(1분 안에 / 약 M분 / 5·10·20·30분 이상). 한 화면 장수는 LED가 최근 10화면 평균을 `display_state.prayer_per_page`로 보고
+- 함께 기도해요·응원 댓글 폴링은 그 구역이 화면 근처(IntersectionObserver)에 있을 때만
+- 문구는 기술 용어 없이 따뜻한 존댓말, 변경 기록은 `docs/COPY.md`
 - **중복 클릭 방지**: 전송 중 버튼 비활성화 + 전송 1회당 `client_request_id`(crypto.randomUUID) 1개
 - **미전송함(outbox)**: 실패한 전송은 localStorage outbox에 저장 → `online` 이벤트와 10초 주기로 재전송. 같은 `client_request_id` 재사용
 - **채팅 피드가 갱신되어도 작성 중인 기도내용이 지워지면 안 된다.** 기도 입력 컴포넌트와 채팅 피드 컴포넌트의 상태를 분리하고, 기도 초안은 localStorage에도 자동 저장
@@ -180,11 +191,11 @@
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
 - **2026-12-23 개편 (목사님 시안 `docs/design/pastor-main.png`, `pastor-live.png`, 디자인은 DESIGN.md 'LED' 절)**: 상단 제목 없음 / 왼쪽 기도 카드 / 가운데 기도의 나무 / 오른쪽 응원댓글 / 하단 QR + 건수
-- 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`(참여 인원·접수 건수·마무리 메시지)
+- 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
 - **기도: 스크롤 대신 카드 4장씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). 한 화면에 들어가는 만큼만, 긴 글은 혼자 한 화면·글자 축소. 화면에 올린 순간 커서, 넘길 때 resume 보고
 - **응원댓글: 최신 위주** (`get_display_queue(..., p_tail)`, 최신 6개만 대기). 밀린 것은 건너뛴다(폰 채팅창에는 전부 남음)
-- **기도의 나무**: 승인된 기도 수(`counts.approved`) = 불빛 수. `tree_branch_every`(50)마다 가지 하나, `tree_full_at`(300) 이상이면 전체. 정적 SVG + 새 불빛만 짧은 연출. 미리보기 `?tree=N`
+- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). `tree_branch_every`(50)마다 가지 하나, `tree_full_at`(300) 이상이면 전체. 정적 SVG + 새 불빛만 짧은 연출. 미리보기 `?tree=N`
 - 기도 카드 공감 수: `useAmenCounts` 5초, `get_prayer_wall(p_with_cards=false)`
 - 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
 - 송출 위치 보고: 항목이 화면에 완전히 표시되면 `/api/display/cursor`로 보고 → 새로고침/재시작 시 커서 다음부터 이어서 송출
@@ -301,13 +312,13 @@ CRON_SECRET=
 | A | LED 개편 (위 5-2) | `src/components/display/*`, 마이그레이션 `202612231000_led_redesign` |
 | B | 함께 기도하기 탭 + '함께 기도합니다'. 폰은 탭이 열려 있을 때만 `get_prayer_wall` 10초(그동안 채팅 폴링 멈춤). 관리자 `amen_enabled`로 즉시 끔 | `PrayerWall.tsx`, `usePrayerWall.ts`, `202612231200_amen`, `202612231300_prayer_wall_poll` |
 | C | 이름 선택 문구 `실명 / 익명` | `PrayerComposer.tsx` |
-| D | 나의 기도제목 순서: 보낸 기도는 폰 localStorage(`my_prayers`), 상태는 `get_my_prayers` 15초(끝나지 않은 기도가 있을 때만). 예상 = ⌈앞 N/4⌉ × 넘김 초 | `MyPrayers.tsx`, `202612231500_my_prayers` |
+| D | 내 기도 순서: 보낸 기도는 폰 localStorage(`my_prayers`), 상태는 `get_my_prayers` 15초(끝나지 않은 기도가 있을 때만). 2026-12-24부터 쓰기 칸 자리에 표시(5-1) | `PrayerComposer.tsx`, `202612231500_my_prayers`, `202612240900_one_prayer` |
 | E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
 | F | `/my` 기도응답 기록: 번호 HMAC·PIN bcrypt, 5회 15분 잠금·누적 10회 관리자 초기화, 기기 UUID로 당일 기도 연결. 성도용이라 4자리 PIN 허용(관리자 PIN 금지와 별개, 사용자 결정 2026-12-23) | `src/app/my`, `src/app/api/member/*`, `202612231700_member` |
 | G | 부하 테스트 `WALL`·`AMENS`, OPERATIONS 6장 | `loadtest/member.js` |
 
-- 보관 기간은 **2027-12-31** (동의 문구). 그 전에는 행사 데이터를 지우지 않는다. 이후 `member_purge_all()`
-- **목사님 확인 완료 (2026-12-23)**: ① '함께 기도하기' 기도 카드 목록을 링크만 있으면 누구나 볼 수 있는 것에 동의 ② 보관 기간 2027-12-31 확정(현재 동의 문구 그대로)
+- 보관 기간: 2026-12-24 사용자 결정으로 **`retention_until` 설정값(실제 행사 기본 2027-01-31)**, 동의 문구가 이 값을 보여 준다. 그 전에는 행사 데이터를 지우지 않는다. (/my를 다시 켜는 해에는 `member_purge_all()`)
+- **목사님 확인 완료 (2026-12-23)**: ① '함께 기도하기' 기도 카드 목록을 링크만 있으면 누구나 볼 수 있는 것에 동의 ② 보관 기간 2027-12-31 확정 → 2026-12-24 /my를 끄면서 사용자가 2027-01-31(관리자 설정)로 변경
 - 관리자 기도제목 '자동 송출' 전환은 전용 확인 창(기본 초점 '취소')을 거친다. 관리자 상단에 현재 송출 방식이 늘 보이고 자동이면 주황색 경고. '함께 기도하기' 스위치는 송출 제어 맨 아래(송출 방식과 떨어뜨림). 2026-12-23: 테스트 중 두 번 실수로 자동으로 바뀐 일이 있어서
 
 ## 10. 하지 말 것

@@ -58,6 +58,24 @@ export function removeMyPrayer(id: string) {
   save(cur.filter((x) => x.id !== id));
 }
 
+/** 고치기 성공: 내용·공개 선택 바꿈 */
+export function updateMyPrayer(id: string, patch: Partial<Pick<MyPrayer, 'content' | 'namePublic' | 'contentPublic'>>) {
+  const cur = load();
+  if (!cur.some((x) => x.id === id)) return;
+  save(cur.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+}
+
+/** 서버가 '이미 보낸 기도가 있어요'라고 할 때: 방금 쓴 것을 지우고 서버의 기도로 바꿈 (기기당 1개) */
+export function replaceWithServerPrayer(tempId: string, p: MyPrayer) {
+  const cur = load().filter((x) => x.id !== tempId && x.seq !== p.seq);
+  save([p, ...cur]);
+}
+
+/** 이 폰의 내 기도 (기기당 1개라 맨 앞 하나) */
+export function currentMyPrayer(list: MyPrayer[]): MyPrayer | null {
+  return list[0] ?? null;
+}
+
 function subscribe(l: () => void) {
   listeners.add(l);
   return () => {

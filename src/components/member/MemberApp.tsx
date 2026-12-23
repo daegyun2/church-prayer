@@ -5,7 +5,6 @@ import { ChatPanel } from '@/components/member/ChatPanel';
 import { ConsentGate } from '@/components/member/ConsentGate';
 import { LogoMark, PencilIcon } from '@/components/member/icons';
 import { PrayerComposer } from '@/components/member/PrayerComposer';
-import { MyPrayers } from '@/components/member/MyPrayers';
 import { PrayerCardSheet } from '@/components/member/PrayerCardSheet';
 import { PrayerWall } from '@/components/member/PrayerWall';
 import type { MyPrayer } from '@/lib/member/myPrayers';
@@ -21,7 +20,6 @@ export function MemberApp() {
   const [name, setName] = useState('');
   const [consented, setConsented] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [tab, setTab] = useState<'send' | 'wall'>('send');
   const [cardPrayer, setCardPrayer] = useState<MyPrayer | null>(null);
 
   useEffect(() => {
@@ -44,9 +42,9 @@ export function MemberApp() {
     () =>
       onOutboxResult((item, outcome, background) => {
         if (!background) return;
-        const what = item.kind === 'prayer' ? '기도제목' : '응원 메시지';
-        if (outcome.type === 'ok') setToast(`보관해 둔 ${what}를 보냈어요`);
-        else if (outcome.type === 'fail') setToast(`${what}를 보내지 못했어요. ${messageForCode(outcome.code, outcome)}`);
+        const what = item.kind === 'prayer' ? '기도' : '응원 댓글';
+        if (outcome.type === 'ok') setToast(`기다리던 ${what}를 보냈어요`);
+        else if (outcome.type === 'fail' && outcome.code !== 'already_sent') setToast(messageForCode(outcome.code, outcome));
       }),
     []
   );
@@ -88,6 +86,7 @@ export function MemberApp() {
         caption={captionLine(info)}
         churchName={churchName(info)}
         initialName={name}
+        retentionUntil={info?.retention_until}
         onDone={(n) => {
           writeStorage(STORAGE_KEYS.name, n);
           writeStorage(STORAGE_KEYS.consented, '1');
@@ -102,7 +101,7 @@ export function MemberApp() {
   const pendingTotal = pending.prayer + pending.chat;
 
   return (
-    <main className="mx-auto min-h-dvh max-w-phone px-gutter pb-12">
+    <main className="mx-auto min-h-dvh max-w-phone px-gutter pb-16">
       <TopBar
         caption={captionLine(info)}
         name={name}
@@ -113,92 +112,64 @@ export function MemberApp() {
         }}
       />
 
-      <header className="border-b border-line pb-section pt-8 text-center">
-        <h1 className="font-serif text-title font-bold text-ink">{eventTitle(info)}</h1>
-        {info?.slogan && <p className="mt-3 text-label-lg font-semibold text-accent">{info.slogan}</p>}
+      <header className="pb-2 pt-4 text-center">
+        <h1 className="font-serif text-[26px] font-bold leading-tight text-ink">{eventTitle(info)}</h1>
+        {info?.slogan && <p className="mt-1 text-label font-semibold text-accent">{info.slogan}</p>}
       </header>
 
       {(offline || pendingTotal > 0) && (
-        <p role="status" className="mt-6 rounded-ui bg-paper-2 px-4 py-3 text-sub-lg text-ink">
-          {offline ? '인터넷 연결이 불안정해요. 자동으로 다시 연결할게요.' : ''}
+        <p role="status" className="mt-3 rounded-ui bg-paper-2 px-4 py-3 text-sub-lg text-ink">
+          {offline ? '인터넷이 잠시 끊겼어요. 다시 연결되면 이어서 보여 드려요.' : ''}
           {offline && pendingTotal > 0 ? <br /> : null}
-          {pendingTotal > 0 ? `보내지 못한 글 ${pendingTotal}건을 보관 중이에요. 연결되면 자동으로 보내요.` : ''}
+          {pendingTotal > 0 ? `보내지 못한 글 ${pendingTotal}개를 갖고 있어요. 인터넷이 연결되면 자동으로 보내 드려요.` : ''}
         </p>
       )}
 
-      <Tabs tab={tab} onChange={setTab} />
-
-      {/* 탭을 바꿔도 기도 초안은 localStorage에 남는다. 보이지 않는 탭은 폴링하지 않음 */}
-      {tab === 'send' ? (
-        <>
-          <PrayerComposer
-            deviceId={deviceId}
-            name={name}
-            open={info?.prayer_open ?? false}
-            maxLen={info?.prayer_max_len ?? 500}
-            onNeedConsent={needConsent}
-          />
-          <MyPrayers deviceId={deviceId} onSaveImage={setCardPrayer} />
-          <ChatPanel
-            eventId={info?.event_id ?? null}
-            deviceId={deviceId}
-            name={name}
-            open={info?.chat_open ?? false}
-            maxLen={info?.chat_max_len ?? 100}
-            onNeedConsent={needConsent}
-          />
-        </>
-      ) : (
+      {/* 2026-12-24: 탭 없이 한 화면. ① 기도 쓰기(보낸 뒤에는 내 기도) ② 함께 기도해요 ③ 응원 댓글 */}
+      <PrayerComposer
+        deviceId={deviceId}
+        name={name}
+        open={info?.prayer_open ?? false}
+        maxLen={info?.prayer_max_len ?? 500}
+        onNeedConsent={needConsent}
+        onToast={setToast}
+        onSaveImage={setCardPrayer}
+      />
+      {info?.member_enabled && (
+        <a href="/my" className="mb-section flex min-h-touch items-center justify-between rounded-ui border border-line bg-white px-4 py-3">
+          <span className="text-label-lg font-bold text-ink">기도응답 기록</span>
+          <span aria-hidden="true" className="text-label-lg font-bold text-accent">→</span>
+        </a>
+      )}
+      {/* 함께 기도해요: 기도 접수 중이고 '함께 기도합니다'가 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
+      {info?.prayer_open && info.amen_enabled !== false && (
         <PrayerWall
-          eventId={info?.event_id ?? null}
+          eventId={info.event_id ?? null}
           deviceId={deviceId}
-          amenEnabled={info?.amen_enabled ?? true}
+          amenEnabled
           onNeedConsent={needConsent}
           onToast={setToast}
         />
       )}
+      <ChatPanel
+        eventId={info?.event_id ?? null}
+        deviceId={deviceId}
+        name={name}
+        open={info?.chat_open ?? false}
+        maxLen={info?.chat_max_len ?? 100}
+        onNeedConsent={needConsent}
+      />
       {cardPrayer && <PrayerCardSheet prayer={cardPrayer} name={name} info={info ?? null} onClose={() => setCardPrayer(null)} />}
 
       {toast && (
         <div
           role="status"
-          className="fixed inset-x-gutter bottom-6 z-50 mx-auto max-w-[432px] rounded-ui border border-field-line bg-paper-2 px-4 py-3 text-center text-body font-semibold text-ink"
+          className="fixed inset-x-gutter top-4 z-50 mx-auto max-w-[432px] rounded-ui border border-field-line bg-paper-2 px-4 py-3 text-center text-body font-semibold text-ink"
         >
           {toast}
         </div>
       )}
     </main>
-  );
-}
-
-/** 탭: 보내기 / 함께 기도하기 (docs/DESIGN.md 5-13) */
-function Tabs({ tab, onChange }: { tab: 'send' | 'wall'; onChange: (t: 'send' | 'wall') => void }) {
-  const item = (value: 'send' | 'wall', label: string) => {
-    const active = tab === value;
-    return (
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active}
-        onClick={() => {
-          onChange(value);
-          window.scrollTo({ top: 0 });
-        }}
-        className={`h-seg flex-1 rounded-seg text-label-lg transition-colors duration-seg ${
-          active ? 'bg-accent font-bold text-accent-fg' : 'bg-transparent font-medium text-ink-sub'
-        }`}
-      >
-        {label}
-      </button>
-    );
-  };
-  return (
-    <div role="tablist" aria-label="화면 선택" className="sticky top-0 z-10 -mx-gutter bg-paper px-gutter py-3">
-      <div className="flex gap-1 rounded-ui bg-track p-[3px]">
-        {item('send', '기도·응원 보내기')}
-        {item('wall', '함께 기도하기')}
-      </div>
-    </div>
   );
 }
 
@@ -241,7 +212,7 @@ function TopBar({
         setError(messageForCode(data.code ?? 'server_error'));
       }
     } catch {
-      setError('인터넷 연결을 확인해 주세요.');
+      setError(messageForCode('network'));
     } finally {
       setBusy(false);
     }
@@ -297,7 +268,7 @@ function TopBar({
               {busy ? '저장 중…' : '저장'}
             </button>
           </div>
-          <p className="mt-2 text-sub text-ink-sub">이미 보낸 글의 이름은 바뀌지 않아요.</p>
+          <p className="mt-2 text-sub text-ink-sub">이미 보낸 글의 이름은 그대로예요.</p>
           {error && <p className="mt-1 text-sub-lg font-semibold text-danger">{error}</p>}
           <button type="button" onClick={() => setEditing(false)} className="mt-1 min-h-touch text-sub-lg text-ink-sub underline">
             취소

@@ -14,6 +14,7 @@ export interface AdminItem {
   flagged: boolean;
   flag_reasons: string[];
   created_at: string;
+  edited_at?: string | null; // 기도만: 성도가 승인 전에 고친 시각 (2026-12-24)
 }
 
 export interface AdminStats {

@@ -13,9 +13,14 @@ interface SubmitResult {
   status?: string;
   retry_after?: number;
   max_len?: number;
+  // already_sent: 이 기기가 이미 보낸 기도 (본인 폰에 다시 보여 주기 위해)
+  content?: string;
+  name_public?: boolean;
+  content_public?: boolean;
+  created_at?: string;
 }
 
-/** 기도제목 접수. 같은 clientRequestId 재전송은 기존 접수를 그대로 반환(중복 방지) */
+/** 기도제목 접수 (기기당 1개, 2026-12-24). 같은 clientRequestId 재전송은 기존 접수를 그대로 반환(중복 방지) */
 export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request)) return jsonError('bad_origin', 403);
   const body = await readJsonBody(request);
@@ -41,6 +46,16 @@ export async function POST(request: NextRequest) {
       p_content_public: bool(body?.contentPublic, true),
       p_client_request_id: clientRequestId,
     });
+    if (!result.ok && result.code === 'already_sent') {
+      return jsonError('already_sent', 409, {
+        seq: result.seq,
+        status: result.status,
+        content: result.content,
+        namePublic: result.name_public,
+        contentPublic: result.content_public,
+        createdAt: result.created_at,
+      });
+    }
     if (!result.ok) {
       return jsonError(result.code, statusForCode(result.code), {
         retryAfter: result.retry_after,

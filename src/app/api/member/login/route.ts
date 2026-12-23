@@ -2,12 +2,14 @@ import { NextRequest } from 'next/server';
 import { isSameOriginRequest } from '@/lib/security';
 import { callRpc } from '@/lib/server/rpc';
 import { handleServerError, jsonError, jsonOk, readJsonBody, str } from '@/lib/server/http';
-import { memberStatus, setMemberCookie } from '@/lib/server/memberSession';
+import { memberStatus, setMemberCookie, memberOffResponse } from '@/lib/server/memberSession';
 
 export const dynamic = 'force-dynamic';
 
 /** 기도응답 기록: 로그인. 5번 틀리면 15분 잠금, 누적 10번이면 담당자 초기화 (DB에서 번호 기준으로 셈) */
 export async function POST(request: NextRequest) {
+  const off = await memberOffResponse();
+  if (off) return off;
   if (!isSameOriginRequest(request)) return jsonError('bad_origin', 403);
   const body = await readJsonBody(request, 1024);
   const phone = str(body?.phone);

@@ -22,7 +22,7 @@ interface Item {
   note: string;
 }
 
-type Phase = { kind: 'loading' } | { kind: 'auth' } | { kind: 'list'; name: string; items: Item[] } | { kind: 'error' };
+type Phase = { kind: 'loading' } | { kind: 'auth' } | { kind: 'list'; name: string; items: Item[] } | { kind: 'error' } | { kind: 'off' };
 
 function kstDate(iso: string): string {
   const d = new Date(new Date(iso).getTime() + 9 * 3600_000);
@@ -84,6 +84,11 @@ export function MyAnswersApp() {
         setPhase({ kind: 'auth' });
         return;
       }
+      if (res.status === 404) {
+        // 기도응답 기록이 꺼져 있음 (설정 member_enabled)
+        setPhase({ kind: 'off' });
+        return;
+      }
       const data = (await res.json()) as { ok: boolean; name?: string; items?: Item[] };
       if (!data.ok) throw new Error('me');
       setPhase({ kind: 'list', name: data.name ?? '', items: data.items ?? [] });
@@ -137,6 +142,9 @@ export function MyAnswersApp() {
         <p className="mt-2 text-body text-ink-sub">2027년 한 해 동안 기도제목을 기억하고, 응답하신 일을 적어 두세요. 기록은 나만 볼 수 있어요.</p>
       </div>
 
+      {phase.kind === 'off' && (
+        <p className="mt-section rounded-ui bg-paper-2 p-4 text-body text-ink">지금은 기도응답 기록을 쓰지 않아요.</p>
+      )}
       {phase.kind === 'loading' && <p className="mt-section text-body text-ink-sub">불러오는 중…</p>}
       {phase.kind === 'error' && (
         <div className="mt-section">

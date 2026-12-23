@@ -32,6 +32,7 @@ export interface EventSettings {
   tree_branch_every: number;
   tree_full_at: number;
   amen_enabled: boolean; // 2026-12-23 B. '함께 기도합니다' 켜기/끄기
+  member_enabled?: boolean; // 2026-12-24 기도응답 기록(/my) 켜기 (기본 꺼짐)
 }
 
 export interface EventRow {

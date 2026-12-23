@@ -44,6 +44,7 @@ function PrayerCardsImpl({
   amens,
   onShown,
   onExit,
+  onPage,
   seqsRef,
   emptyText,
 }: {
@@ -57,6 +58,8 @@ function PrayerCardsImpl({
   amens?: Map<number, number>;
   onShown: (e: FeedEntry) => void;
   onExit: (e: FeedEntry) => void;
+  /** 새 화면에 올린 카드 장수 (내 순서 예상 시간용) */
+  onPage?: (n: number) => void;
   seqsRef: MutableRefObject<number[]>;
   emptyText: string;
 }) {
@@ -67,8 +70,8 @@ function PrayerCardsImpl({
   const nameProbe = useRef<HTMLDivElement>(null);
   const contentW = width - PAD_X * 2 - NAME_W - TIME_W - COL_GAP * 2 - 4;
 
-  const propsRef = useRef({ playing, pageSec, fontPx, height, maxCards, onShown, onExit });
-  propsRef.current = { playing, pageSec, fontPx, height, maxCards, onShown, onExit };
+  const propsRef = useRef({ playing, pageSec, fontPx, height, maxCards, onShown, onExit, onPage });
+  propsRef.current = { playing, pageSec, fontPx, height, maxCards, onShown, onExit, onPage };
 
   useLayoutEffect(() => {
     pageRef.current = page;
@@ -123,6 +126,8 @@ function PrayerCardsImpl({
     const prev = pageRef.current;
     if (prev && prev.items.length) p.onExit(prev.items[prev.items.length - 1]);
     for (const e of items) if (!e.repeat) p.onShown(e);
+    // 후보가 꽉 찼을 때만(대기열이 밀려 있을 때) 한 화면 장수로 센다. 대기열 끝의 덜 찬 화면은 빼서 예상이 짧아지지 않게
+    if (cands.length === p.maxCards) p.onPage?.(n);
     shownAt.current = performance.now();
     setPage({ id: (prev?.id ?? 0) + 1, items, font });
     return true;

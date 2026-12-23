@@ -42,3 +42,19 @@ export function memberStatus(code: string): number {
       return 400;
   }
 }
+
+/**
+ * 기도응답 기록(/my)이 꺼져 있으면(설정 member_enabled, 기본 false) 404 응답. 켜져 있으면 null
+ * 2026-12-24: 이번 행사에서는 숨김 (코드는 남기고 설정으로 끔)
+ */
+export async function memberOffResponse(): Promise<NextResponse | null> {
+  try {
+    const { callRpc } = await import('@/lib/server/rpc');
+    const { currentEventSlug } = await import('@/lib/server/eventSlug');
+    const rows = await callRpc<{ settings: Record<string, unknown> }[]>('get_event_with_settings', { p_event_slug: currentEventSlug() });
+    if (rows?.[0]?.settings?.member_enabled === true) return null;
+  } catch {
+    // 확인하지 못하면 닫힌 것으로
+  }
+  return NextResponse.json({ ok: false, code: 'member_off' }, { status: 404 });
+}

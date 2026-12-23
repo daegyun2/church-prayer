@@ -94,7 +94,7 @@ export function PrayerCardSheet({
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setHint('사진(갤러리) 또는 다운로드 폴더에 저장됐어요.');
+    setHint("저장했어요. 사진(갤러리)에 없으면 '내 파일'의 다운로드에서 찾아 주세요.");
   }
 
   return (
@@ -116,7 +116,7 @@ export function PrayerCardSheet({
             <img src={url} alt="나의 기도카드 이미지" className="h-auto w-[62%] max-w-[300px] rounded-[14px] shadow-lg" />
           ) : (
             <div className="flex aspect-[1170/2532] w-[62%] max-w-[300px] items-center justify-center rounded-[14px] bg-paper-2 text-body text-ink-sub">
-              {error ? '그림을 만들지 못했어요' : '그림을 만드는 중…'}
+              {error ? '그림을 만들지 못했어요. 닫고 다시 눌러 주세요.' : '그림을 만드는 중이에요…'}
             </div>
           )}
         </div>
@@ -134,7 +134,7 @@ export function PrayerCardSheet({
           className="mt-item flex h-btn w-full items-center justify-center gap-2 rounded-ui bg-accent text-label-lg font-bold text-accent-fg disabled:opacity-50"
         >
           <DownloadIcon size={22} />
-          {ios ? '사진에 저장하기' : '이미지 저장하기'}
+          사진에 저장하기
         </button>
         {ios && <p className="mt-2 text-center text-sub text-ink-sub">저장이 안 되면 그림을 길게 눌러 &apos;사진 앱에 저장&apos;을 눌러 주세요.</p>}
       </div>

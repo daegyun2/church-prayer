@@ -27,6 +27,8 @@ export interface PublicEventInfo {
   slogan_label?: string; // 2027년 표어 (기도카드 이미지용)
   slogan_highlight?: string;
   slogan_verse?: string;
+  member_enabled?: boolean; // 기도응답 기록(/my) 켜짐 (기본 꺼짐, 2026-12-24)
+  retention_until?: string | null; // 보관 기한 (동의 문구)
 }
 
 export interface FeedItem {
@@ -159,10 +161,12 @@ export interface MyPrayerStatus {
   seq: number;
   state: MyPrayerState;
   ahead: number | null;
+  edited?: boolean;
 }
 export interface MyPrayersResult {
   items: MyPrayerStatus[];
   page_sec: number;
+  per_page?: number; // LED가 실제로 한 화면에 올린 평균 장수
   repeat: boolean;
   playing: boolean;
 }

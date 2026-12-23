@@ -35,7 +35,7 @@ export interface DisplayState {
   prayer_cursor: number;
   prayer_resume: number | null; // 화면 위로 지나간 마지막 기도 (새로고침 시 여기부터 다시)
   chat_cursor: number;
-  counts: { participants: number; prayers: number; approved: number; chats: number };
+  counts: { participants: number; prayers: number; approved: number; lit?: number; chats: number };
 }
 
 export interface QueueItem {

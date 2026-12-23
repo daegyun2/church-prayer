@@ -158,7 +158,9 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
         fetch('/api/display/cursor', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(resumeChanged ? { kind, cursor, resume } : { kind, cursor }),
+          body: JSON.stringify(
+            resumeChanged ? { kind, cursor, resume, ...(perPage.current ? { perPage: perPage.current } : {}) } : { kind, cursor }
+          ),
         })
           .then((res) => {
             if (!res.ok) return;
@@ -169,6 +171,13 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
       });
     }, CURSOR_FLUSH_MS);
     return () => clearInterval(t);
+  }, []);
+  // 최근 화면 10개의 카드 장수 평균 (긴 기도가 많으면 2장, 짧으면 4장)
+  const pageSizes = useRef<number[]>([]);
+  const perPage = useRef<number | null>(null);
+  const onPrayerPage = useCallback((n: number) => {
+    pageSizes.current = [...pageSizes.current, n].slice(-10);
+    perPage.current = Math.round((pageSizes.current.reduce((a, b) => a + b, 0) / pageSizes.current.length) * 100) / 100;
   }, []);
   const onPrayerExit = useCallback((e: FeedEntry) => {
     prayerResume.current = e.seq;
@@ -208,6 +217,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 height={innerH}
                 onShown={onPrayerShown}
                 onExit={onPrayerExit}
+                onPage={onPrayerPage}
                 seqsRef={prayerOnScreen}
                 amens={s.amen_enabled !== false ? amens : undefined}
                 emptyText="기도제목을 기다리고 있습니다"
@@ -231,7 +241,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
             <div className="absolute" style={full ? { left: 1590 - 290, top: 868 - 580 } : { left: 960 - 165, top: 862 - 330 }}>
               <PrayerTree
                 size={full ? 580 : 330}
-                lit={treePreview() ?? state.counts.approved}
+                lit={treePreview() ?? state.counts.lit ?? state.counts.approved}
                 every={s.tree_branch_every}
                 fullAt={s.tree_full_at}
                 lightScale={full ? 1.4 : 2.1}

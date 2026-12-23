@@ -1,23 +1,30 @@
-// 서버 결과 코드 → 성도에게 보여줄 문구
+// 서버 결과 코드 → 성도에게 보여 줄 문구 (docs/COPY.md)
+// 원칙: 기술 용어 없이, 무슨 일인지 + 지금 무엇을 하면 되는지만. 짧고 따뜻한 존댓말
 export function messageForCode(code: string, extra?: { retryAfter?: number; maxLen?: number }): string {
   switch (code) {
     case 'closed':
-      return '지금은 접수 시간이 아니에요.';
+      return '지금은 받는 시간이 아니에요. 시작되면 바로 쓰실 수 있어요.';
     case 'blocked':
-      return '전송이 제한되었어요. 담당자에게 문의해 주세요.';
+      return '지금은 글을 보낼 수 없어요. 담당자에게 말씀해 주세요.';
     case 'no_consent':
-      return '처음 화면에서 이름과 동의를 먼저 해 주세요.';
+      return '처음 화면에서 이름을 먼저 적어 주세요.';
     case 'rate_limited':
-      return `조금만 천천히 보내 주세요.${extra?.retryAfter ? ` (${extra.retryAfter}초 후 가능)` : ''}`;
+      return `잠시 뒤에 다시 눌러 주세요.${extra?.retryAfter ? ` (${extra.retryAfter}초 뒤)` : ''}`;
     case 'invalid_length':
-      return extra?.maxLen ? `${extra.maxLen}자 안으로 써 주세요.` : '글자 수를 확인해 주세요.';
+      return extra?.maxLen ? `${extra.maxLen}자 안으로 적어 주세요.` : '글자 수를 확인해 주세요.';
+    case 'already_sent':
+      return '이미 보낸 기도가 있어요. 아래에서 보실 수 있어요.';
+    case 'not_editable':
+      return '이미 확인이 끝나 고칠 수 없어요.';
     case 'amen_off':
-      return '지금은 함께 기도하기를 잠시 쉬고 있어요.';
+      return "지금은 '함께 기도합니다'를 잠시 쉬고 있어요.";
     case 'not_found':
-      return '이 기도제목은 지금 볼 수 없어요.';
+      return '이 기도는 지금 볼 수 없어요.';
     case 'invalid_name':
       return '이름은 1~20자로 적어 주세요.';
+    case 'network':
+      return '인터넷이 잠시 끊겼어요. 다시 눌러 주세요.';
     default:
-      return '잠시 후 다시 시도해 주세요.';
+      return '잠시 뒤에 다시 눌러 주세요.';
   }
 }

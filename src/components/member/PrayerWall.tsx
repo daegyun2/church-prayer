@@ -4,12 +4,13 @@
 // 승인된 공개 기도만 (비공개 '담당자만' 기도는 서버 prayer_cards에 아예 없다). 익명은 '익명'
 // 같은 기기는 한 카드에 한 번만 (서버 UNIQUE). 누른 카드는 이 폰에도 기억해 버튼을 '함께 기도했어요'로
 
-import { memo, useCallback, useEffect, useState } from "react";
-import { HeartIcon, PersonIcon } from "@/components/member/icons";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { PersonIcon } from "@/components/member/icons";
 import { messageForCode } from "@/lib/member/messages";
 import { PrayerCard, amenPrayer } from "@/lib/member/rest";
 import { addMyAmen, formatKstTime, readMyAmens } from "@/lib/member/storage";
 import { usePrayerWall } from "@/lib/member/usePrayerWall";
+import { useOnScreen } from "@/lib/member/useOnScreen";
 import { EVENT_SLUG } from "@/lib/publicEnv";
 
 function PrayerWallImpl({
@@ -25,9 +26,12 @@ function PrayerWallImpl({
   onNeedConsent: () => void;
   onToast: (msg: string) => void;
 }) {
+  // 이 칸이 화면에 보일 때만 새 카드를 확인한다 (2026-12-24: 탭 없이 한 화면)
+  const sectionRef = useRef<HTMLElement>(null);
+  const onScreen = useOnScreen(sectionRef, "300px");
   const { cards, loaded, hasOlder, error, loadOlder, setCount } = usePrayerWall(
     eventId,
-    true,
+    onScreen,
     amenEnabled,
   );
   const [mine, setMine] = useState<Set<number>>(new Set());
@@ -50,7 +54,7 @@ function PrayerWallImpl({
           onToast(messageForCode(r.code, { retryAfter: r.retry_after }));
         }
       } catch {
-        onToast("인터넷 연결을 확인한 뒤 다시 눌러 주세요.");
+        onToast(messageForCode("network"));
       } finally {
         setBusy(null);
       }
@@ -59,24 +63,23 @@ function PrayerWallImpl({
   );
 
   return (
-    <section aria-labelledby="wall-title" className="scroll-mt-20 py-section">
+    <section ref={sectionRef} aria-labelledby="wall-title" className="scroll-mt-4 border-t border-line py-section">
       <h2 id="wall-title" className="text-section font-bold text-ink">
         함께 기도해요
       </h2>
       <p className="mt-2 text-body text-ink-sub">
-        성도님들의 기도제목이에요.{" "}
         {amenEnabled
-          ? "'함께 기도합니다'를 눌러 마음을 보태 주세요."
-          : "읽으며 함께 기도해 주세요."}
+          ? "성도님들의 기도예요. 🙏를 눌러 함께 기도해 주세요."
+          : "성도님들의 기도예요. 읽으며 함께 기도해 주세요."}
       </p>
 
       {!loaded ? (
         <p className="mt-item text-body text-ink-sub">
-          {error ? "인터넷 연결을 확인하고 있어요…" : "불러오는 중…"}
+          {error ? "인터넷이 잠시 끊겼어요. 곧 다시 불러올게요." : "불러오는 중…"}
         </p>
       ) : cards.length === 0 ? (
         <p className="mt-item rounded-ui bg-paper-2 p-4 text-body text-ink">
-          아직 올라온 기도제목이 없어요. 조금 뒤에 다시 볼게요.
+          아직 올라온 기도가 없어요. 곧 하나씩 올라와요.
         </p>
       ) : (
         <ul className="mt-item flex flex-col gap-item">
@@ -104,7 +107,7 @@ function PrayerWallImpl({
           }}
           className="mt-item h-btn w-full rounded-ui border border-field-line bg-white text-label-lg font-bold text-ink"
         >
-          {loadingOlder ? "불러오는 중…" : "이전 기도제목 더 보기"}
+          {loadingOlder ? "불러오는 중…" : "기도 더 보기"}
         </button>
       )}
     </section>
@@ -150,17 +153,17 @@ const WallCard = memo(function WallCard({
               onClick={() => onAmen(c)}
               disabled={done || busy}
               aria-pressed={done}
-              className={`flex h-touch items-center gap-2 rounded-full px-5 text-label font-bold transition-colors duration-seg ${
+              className={`flex h-btn items-center gap-2 rounded-full px-6 text-label-lg font-bold transition-colors duration-seg ${
                 done
                   ? "border border-amen bg-amen-soft text-amen"
                   : "bg-amen text-amen-fg"
               } disabled:cursor-default`}
             >
-              <HeartIcon size={20} filled />
+              <span aria-hidden="true">🙏</span>
               {done
                 ? "함께 기도했어요"
                 : busy
-                  ? "보내는 중…"
+                  ? "잠시만요…"
                   : "함께 기도합니다"}
             </button>
           }
@@ -168,7 +171,7 @@ const WallCard = memo(function WallCard({
             className="flex items-center gap-1 text-label font-bold text-amen"
             aria-label={`함께 기도한 사람 ${c.amen_count}명`}
           >
-            <HeartIcon size={18} filled />
+            <span aria-hidden="true">🙏</span>
             {c.amen_count.toLocaleString("ko-KR")}
           </span>
         </div>

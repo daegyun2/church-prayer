@@ -6,8 +6,9 @@
 // 시나리오 (시작 기준 경과 시간)
 //   0~2분   ramp   : 0 → VUS명 접속·동의
 //   2~7분   burst  : 기도제목 전송 몰림(앞쪽), 채팅 시작
-//                    PRAYER_PLAN=multi(기본): 전원이 1~3건 (1건 50%·2건 30%·3건 20%). 첫 건은 2~7분, 나머지는 7~20분에 15초 이상 간격
-//                    PRAYER_PLAN=70        : 약 70%가 1건 (600명 테스트 때 방식)
+//                    기도제목은 기기당 1개 (2026-12-24). PRAYER_RATE(기본 0.9) 비율이 2~7분에 1건.
+//                    보낸 사람 중 EDIT_RATE(기본 0.2)는 3~60초 뒤 고치기(/api/public/prayer/edit, 승인 전만 성공)
+//                    RESEND_RATE(기본 0.1)는 같은 화면에서 한 번 더 보내기 → 서버가 'already_sent'(409)로 막아야 정상
 //   7~20분  steady : 폴링 유지, 가끔 채팅
 //   20~25분 down   : 점점 종료
 //
@@ -24,7 +25,10 @@
 //   TIME_SCALE         시간 축소 비율 (기본 1). 예: 0.2 → 25분 시나리오를 5분으로 (사전 점검용)
 //   VERCEL_BYPASS      Preview 보호(Deployment Protection) 우회 토큰
 //   SEND               0이면 전송 없이 폴링만 (Vercel 호출 최소)
-//   PRAYER_PLAN        multi(기본) | 70
+//   DEVICE_OFFSET      기기 번호 시작값 (기본 0). 이전 테스트 데이터를 지우지 않고 다시 돌릴 때 1000 등으로
+//   PRAYER_RATE        기도 보내는 비율 (기본 0.9)
+//   EDIT_RATE          보낸 사람 중 고치는 비율 (기본 0.2)
+//   RESEND_RATE        보낸 사람 중 한 번 더 보내 보는 비율 (기본 0.1, 409 already_sent가 정상)
 //   WALL               '함께 기도하기' 탭을 여는 사람 비율 (기본 0.5). 0이면 끔
 //   AMENS              탭을 연 사람이 누르는 '함께 기도합니다' 최대 수 (기본 6)
 //
@@ -46,13 +50,16 @@ const SUPABASE_URL = (__ENV.SUPABASE_URL || '').replace(/\/$/, '');
 const ANON = __ENV.SUPABASE_ANON_KEY || '';
 const SLUG = __ENV.EVENT_SLUG || 'dev';
 const VUS = Number(__ENV.VUS || 600);
+const DEVICE_OFFSET = Math.max(0, Math.floor(Number(__ENV.DEVICE_OFFSET || 0))); // 지우지 않고 다시 돌릴 때 기기 번호를 띄움 (기기당 기도 1개라서)
 const SCALE = Number(__ENV.TIME_SCALE || 1);
 const SEND = __ENV.SEND !== '0';
 const PROD_SLUG = 'newyear-2026';
-const PRAYER_PLAN = __ENV.PRAYER_PLAN === '70' ? '70' : 'multi';
+const rate = (v, d) => Math.min(1, Math.max(0, Number(v ?? d)));
+const PRAYER_RATE = rate(__ENV.PRAYER_RATE, 0.9);
+const EDIT_RATE = rate(__ENV.EDIT_RATE, 0.2);
+const RESEND_RATE = rate(__ENV.RESEND_RATE, 0.1);
 const WALL = Math.min(1, Math.max(0, Number(__ENV.WALL ?? 0.5)));
 const AMENS = Math.max(0, Number(__ENV.AMENS ?? 6));
-const PRAYER_GAP_SEC = 15; // 같은 기기 기도 간격 (서버 속도 제한 10초보다 넉넉히, 시간 축소와 무관한 실제 초)
 
 if (!BASE_URL || !SUPABASE_URL || !ANON) {
   throw new Error('BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY 환경 변수가 필요합니다 (loadtest/README.md 참고)');
@@ -69,7 +76,7 @@ const dur = (sec) => `${Math.max(1, Math.round(sec))}s`;
 // 차단·오류 응답 분류: src = app(우리 API가 JSON으로 거절) | vercel(Vercel 방화벽·플랫폼) | supabase | other
 const BLOCK_SRCS = ['app', 'vercel', 'supabase', 'other'];
 const BLOCK_CODES = ['403', '429', '5xx'];
-const NAMES = ['page', 'consent', 'touch', 'feed_poll', 'feed_resync', 'submit_prayer', 'submit_chat', 'wall_first', 'wall_poll', 'amen', 'my_status'];
+const NAMES = ['page', 'consent', 'touch', 'feed_poll', 'feed_resync', 'submit_prayer', 'edit_prayer', 'submit_chat', 'wall_first', 'wall_poll', 'amen', 'my_status'];
 const PHASES = ['ramp', 'burst', 'steady', 'down'];
 
 // 구간별 p95를 요약에 남기기 위한 느슨한 임계값(통과 여부와 무관, 지표 수집용)
@@ -109,6 +116,11 @@ export const options = {
     'http_req_duration{name:consent}': ['p(95)<2000'],
     'http_req_duration{name:submit_prayer}': ['p(95)<2000'],
     'http_req_duration{name:submit_chat}': ['p(95)<2000'],
+    'http_req_duration{name:edit_prayer}': ['p(95)<2000'],
+    already_sent_ok: ['count>=0'],
+    already_sent_bad: ['count<1'], // 1인 1개 위반 0건 (합격 기준)
+    prayers_edited: ['count>=0'],
+    edit_not_editable: ['count>=0'],
     'http_req_duration{name:wall_poll}': ['p(95)<800'],
     'http_req_duration{name:amen}': ['p(95)<800'],
     'http_req_duration{name:my_status}': ['p(95)<800'],
@@ -146,6 +158,10 @@ function classify(res, name) {
   }
 }
 const prayersSentCount = new Counter('prayers_sent');
+const prayersEdited = new Counter('prayers_edited');
+const alreadySentOk = new Counter('already_sent_ok'); // 두 번째 보내기를 서버가 막음 (정상)
+const alreadySentBad = new Counter('already_sent_bad'); // 두 번째 보내기가 통과됨 (1인 1개 위반)
+const editNotEditable = new Counter('edit_not_editable'); // 이미 승인돼서 고치기 거절 (정상)
 const chatsSentCount = new Counter('chats_sent');
 const feedRows = new Trend('feed_rows_per_poll');
 const amensSent = new Counter('amens_sent');
@@ -153,11 +169,13 @@ const amenRejected = new Counter('amen_rejected');
 
 const sbHeaders = { apikey: ANON, Authorization: `Bearer ${ANON}` };
 const apiHeaders = { 'Content-Type': 'application/json', Origin: BASE_URL };
+// 두 번째 보내기(already_sent)와 승인 뒤 고치기(not_editable)는 409가 정상 → 실패율에서 뺀다
+const expect409 = http.expectedStatuses(200, 409);
 if (__ENV.VERCEL_BYPASS) apiHeaders['x-vercel-protection-bypass'] = __ENV.VERCEL_BYPASS;
 
 // 정리할 때 정확히 골라 지울 수 있도록 고정 패턴의 기기 UUID (… -4000-9000-<VU 번호>)
 function deviceId(vu) {
-  return `00000000-0000-4000-9000-${String(vu).padStart(12, '0')}`;
+  return `00000000-0000-4000-9000-${String(vu + DEVICE_OFFSET).padStart(12, '0')}`;
 }
 
 function elapsedSec() {
@@ -180,8 +198,9 @@ let eventId = null;
 let lastFeedSeq = 0;
 let lastTouch = 0;
 let lastResync = 0;
-let prayerAts = []; // 기도 보낼 시각들(경과 초), 오름차순
-let prayerNo = 0;
+let prayerAt = Infinity; // 기도 보낼 시각(경과 초). 기기당 1개
+let resendAt = Infinity; // 한 번 더 보내 보는 시각
+let editAt = Infinity; // 고치는 시각
 let chatAts = []; // 채팅 보낼 시각들(경과 초), 오름차순
 // 함께 기도하기 탭 (열려 있는 동안은 채팅 폴링 대신 카드 폴링 — 실제 폰과 같음)
 let wallFrom = Infinity;
@@ -201,17 +220,11 @@ let lastMy = 0;
 function planSends() {
   // 첫 기도: 2~7분 사이, 앞쪽(2~4분)에 몰리도록 제곱 분포
   const first = T.rampEnd + (T.burstEnd - T.rampEnd) * Math.random() ** 2;
-  if (PRAYER_PLAN === '70') {
-    prayerAts = Math.random() < 0.7 ? [first] : [];
-  } else {
-    const r = Math.random();
-    const total = r < 0.5 ? 1 : r < 0.8 ? 2 : 3;
-    // 두 번째·세 번째: 7~20분에 흩어서, 서로·첫 건과 15초 이상 간격
-    const extra = [];
-    for (let i = 1; i < total; i++) extra.push(uniform(T.burstEnd, T.steadyEnd - PRAYER_GAP_SEC));
-    extra.sort((a, b) => a - b);
-    let prev = first;
-    prayerAts = [first, ...extra.map((t) => (prev = Math.max(t, prev + PRAYER_GAP_SEC)))];
+  if (Math.random() < PRAYER_RATE) {
+    prayerAt = first;
+    // 고치기·다시 보내기는 실제 초 기준(시간 축소와 무관): 쓰고 나서 금방 하는 행동
+    if (Math.random() < EDIT_RATE) editAt = first + uniform(3, 60);
+    if (Math.random() < RESEND_RATE) resendAt = first + uniform(5, 60);
   }
   const chats = [];
   // 2~7분: 60%가 1건, 그중 30%는 1건 더
@@ -347,6 +360,57 @@ function submit(path, body, name) {
   return ok;
 }
 
+/** 같은 기기에서 한 번 더 보내기 → 409 already_sent여야 정상 */
+function resendPrayer(id, name) {
+  const res = http.post(
+    `${BASE_URL}/api/public/prayer`,
+    JSON.stringify({ participantId: id, name, content: `두 번째 기도 (${__VU})`, namePublic: true, contentPublic: true, clientRequestId: uuidv4() }),
+    { headers: apiHeaders, tags: tags('submit_prayer'), responseCallback: expect409 }
+  );
+  let code = '';
+  try {
+    code = res.json('code') || '';
+  } catch {
+    code = '';
+  }
+  if (res.status === 409 && code === 'already_sent') alreadySentOk.add(1);
+  else {
+    classify(res, 'submit_prayer');
+    if (res.status === 200) alreadySentBad.add(1);
+    else submitRejected.add(1, { name: 'resend', status: String(res.status) });
+  }
+  check(res, { 'resend blocked': () => res.status === 409 && code === 'already_sent' });
+}
+
+/** 내 기도 고치기. 승인 전이면 ok, 이미 승인됐으면 409 not_editable(정상) */
+function editPrayer(id) {
+  const res = http.post(
+    `${BASE_URL}/api/public/prayer/edit`,
+    JSON.stringify({
+      participantId: id,
+      seq: mySeqs[0],
+      content: `부하 테스트 기도제목입니다. VU ${__VU}. (고침)\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
+      namePublic: true,
+      contentPublic: true,
+    }),
+    { headers: apiHeaders, tags: tags('edit_prayer'), responseCallback: expect409 }
+  );
+  let code = '';
+  try {
+    code = res.json('code') || '';
+  } catch {
+    code = '';
+  }
+  const ok = res.status === 200 && code === 'ok';
+  if (ok) prayersEdited.add(1);
+  else if (res.status === 409 && code === 'not_editable') editNotEditable.add(1);
+  else {
+    classify(res, 'edit_prayer');
+    submitRejected.add(1, { name: 'edit', status: String(res.status) });
+  }
+  check(res, { 'edit ok or not_editable': () => ok || (res.status === 409 && code === 'not_editable') });
+}
+
 export default function () {
   const id = deviceId(__VU);
   const name = `부하테스트${__VU}`;
@@ -414,15 +478,14 @@ export default function () {
   // 예정 시각이 된 전송 (한 틱에 1건만 — 같은 기기 속도 제한 2초/10초를 넘지 않게)
   if (SEND) {
     const t = elapsedSec();
-    if (prayerAts.length && t >= prayerAts[0]) {
-      prayerAts.shift();
-      prayerNo += 1;
+    if (t >= prayerAt) {
+      prayerAt = Infinity;
       const ok = submit(
         '/api/public/prayer',
         {
           participantId: id,
           name,
-          content: `부하 테스트 기도제목입니다. VU ${__VU}, ${prayerNo}번째.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
+          content: `부하 테스트 기도제목입니다. VU ${__VU}.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
           namePublic: Math.random() < 0.8,
           contentPublic: Math.random() < 0.9,
           clientRequestId: uuidv4(),
@@ -430,6 +493,12 @@ export default function () {
         'submit_prayer'
       );
       if (ok) prayersSentCount.add(1);
+    } else if (t >= resendAt && mySeqs.length) {
+      resendAt = Infinity;
+      resendPrayer(id, name);
+    } else if (t >= editAt && mySeqs.length) {
+      editAt = Infinity;
+      editPrayer(id);
     } else if (chatAts.length && t >= chatAts[0]) {
       chatAts.shift();
       const ok = submit(
@@ -456,6 +525,7 @@ export function handleSummary(data) {
   lines.push(`부하 테스트 결과 (${stamp}) — 최대 ${VUS} VU, slug=${SLUG}, TIME_SCALE=${SCALE}`);
   lines.push(`전체 요청 ${count('http_reqs')}건, 실패율 ${((v('http_req_failed', 'rate') || 0) * 100).toFixed(2)}%`);
   lines.push(`기도 전송 성공 ${count('prayers_sent')}건, 채팅 전송 성공 ${count('chats_sent')}건, 거절 ${count('submit_rejected')}건`);
+  lines.push(`1인 1개: 두 번째 보내기 막힘 ${count('already_sent_ok')}건 / 통과(위반) ${count('already_sent_bad')}건 · 고치기 성공 ${count('prayers_edited')}건, 승인 뒤라 거절 ${count('edit_not_editable')}건`);
   lines.push(`함께 기도합니다 성공 ${count('amens_sent')}건, 거절 ${count('amen_rejected')}건`);
   const statusCells = [];
   for (const src of BLOCK_SRCS) for (const code of BLOCK_CODES) {

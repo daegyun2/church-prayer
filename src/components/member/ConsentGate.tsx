@@ -15,6 +15,7 @@ export function ConsentGate({
   caption,
   churchName,
   initialName,
+  retentionUntil,
   onDone,
 }: {
   deviceId: string;
@@ -23,6 +24,7 @@ export function ConsentGate({
   caption: string; // "{church_name} · {year} {event_name}"
   churchName: string;
   initialName: string;
+  retentionUntil?: string | null; // 보관 기한 (관리자 설정, 없으면 2027-01-31)
   onDone: (name: string) => void;
 }) {
   const [agreed, setAgreed] = useState(false);
@@ -30,6 +32,7 @@ export function ConsentGate({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const keepUntil = formatKstDate(retentionUntil) ?? '2027년 1월 31일';
   const trimmed = name.trim();
   const nameOk = charCount(trimmed) >= 1 && charCount(trimmed) <= 20;
   const canSubmit = agreed && nameOk && !busy;
@@ -51,7 +54,7 @@ export function ConsentGate({
         setError(messageForCode(data.code ?? 'server_error'));
       }
     } catch {
-      setError('인터넷 연결을 확인한 뒤 다시 눌러 주세요.');
+      setError(messageForCode('network'));
     } finally {
       setBusy(false);
     }
@@ -64,7 +67,7 @@ export function ConsentGate({
         <p className="mt-4 text-sub-lg text-ink-sub">{caption}</p>
         <h1 className="mt-2 font-serif text-title font-bold text-ink">{title}</h1>
         {slogan && <p className="mt-2 text-label-lg font-semibold text-accent">{slogan}</p>}
-        <p className="mt-3 text-body text-ink-sub">기도제목과 응원을 함께 나눠요</p>
+        <p className="mt-3 text-body text-ink-sub">기도제목을 한 장에 담아 함께 기도해요</p>
       </header>
 
       <form
@@ -87,7 +90,7 @@ export function ConsentGate({
             placeholder="예: 김은혜"
             className="h-field w-full rounded-ui border border-field-line bg-white px-4 text-input text-ink placeholder:text-placeholder"
           />
-          <p className="mt-2 text-sub text-ink-sub">기도제목과 채팅에 같은 이름이 쓰여요. 나중에 바꿀 수 있어요.</p>
+          <p className="mt-2 text-sub text-ink-sub">기도와 응원 댓글에 이 이름이 쓰여요. 나중에 바꿀 수 있어요.</p>
         </div>
 
         <div className="rounded-ui bg-paper-2 px-4 py-3">
@@ -101,7 +104,7 @@ export function ConsentGate({
               onChange={(e) => setAgreed(e.target.checked)}
               className="h-6 w-6 shrink-0 accent-[#3A4D39]"
             />
-            <span className="text-body font-semibold text-ink">개인정보 수집·이용·공개에 동의합니다</span>
+            <span className="text-body font-semibold text-ink">이름과 글을 모으고 보여 주는 것에 동의해요</span>
           </label>
           <details className="group mt-1">
             <summary className="flex min-h-touch cursor-pointer items-center gap-1 text-sub-lg text-ink-sub">
@@ -109,18 +112,15 @@ export function ConsentGate({
               <ChevronDownIcon size={18} className="transition-transform duration-seg group-open:rotate-180" />
             </summary>
             <ul className="mt-1 list-disc space-y-1 pb-2 pl-5 text-sub-lg text-ink-sub">
-              <li>모으는 항목: 이름, 기도제목, 채팅 내용, 보낸 시각</li>
-              <li>쓰는 곳: 예배 중 본당 화면 송출, 성도 화면 &apos;함께 기도하기&apos;, 한 해 동안 함께 기도하는 일</li>
+              <li>모으는 것: 이름, 기도제목, 응원 댓글, 보낸 시각</li>
+              <li>쓰는 곳: 예배 중 본당 화면, 이 화면의 &apos;함께 기도해요&apos;와 &apos;응원 댓글&apos;</li>
               <li>
-                공개 범위: <b className="text-ink">공개를 고른 글만</b> 본당 화면과 &apos;함께 기도하기&apos;에 보여요(익명을 고르면
-                이름 대신 &apos;익명&apos;). 담당자만 보도록 고른 기도는 어디에도 나오지 않아요.
+                보이는 범위: 익명을 고르면 이름 대신 &apos;익명&apos;으로 보여요. &apos;담당자만 보기&apos;를 고른 기도는 담당자만 봐요.
               </li>
-              <li>보관: <b className="text-ink">2027년 12월 31일</b>까지 보관한 뒤 삭제해요.</li>
               <li>
-                &apos;기도응답 기록&apos;(선택)을 쓰면 휴대폰 번호(암호화)와 직접 정한 4자리 비밀번호(복원 불가 방식)를 본인 확인에만
-                써요. 응답 기록은 <b className="text-ink">본인만</b> 볼 수 있어요.
+                보관: <b className="text-ink">{keepUntil}</b>까지 보관한 뒤 지워요.
               </li>
-              <li>동의하지 않으면 참여할 수 없어요.</li>
+              <li>동의하지 않으시면 참여하실 수 없어요.</li>
             </ul>
           </details>
         </div>
@@ -141,4 +141,13 @@ export function ConsentGate({
       </form>
     </main>
   );
+}
+
+/** ISO 시각 → KST 'YYYY년 M월 D일' */
+function formatKstDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t + 9 * 3600_000);
+  return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
 }

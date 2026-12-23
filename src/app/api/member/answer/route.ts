@@ -2,12 +2,14 @@ import { NextRequest } from 'next/server';
 import { isSameOriginRequest } from '@/lib/security';
 import { callRpc } from '@/lib/server/rpc';
 import { handleServerError, jsonError, jsonOk, readJsonBody, str } from '@/lib/server/http';
-import { memberStatus, readMemberToken } from '@/lib/server/memberSession';
+import { memberStatus, readMemberToken, memberOffResponse } from '@/lib/server/memberSession';
 
 export const dynamic = 'force-dynamic';
 
 /** 응답 기록 저장 (응답 완료 여부, 응답 날짜, 응답 내용 1,000자) — 본인 기도만 */
 export async function POST(request: NextRequest) {
+  const off = await memberOffResponse();
+  if (off) return off;
   if (!isSameOriginRequest(request)) return jsonError('bad_origin', 403);
   const token = readMemberToken(request);
   if (!token) return jsonError('unauthorized', 401);

@@ -43,7 +43,23 @@ export function SettingsPanel({
       <TreeSettings event={event} onPatch={onPatch} busy={busy} />
       <BannedWords />
       <BlockedUsers />
-      <MemberPinReset />
+      <Panel title="기도응답 기록 (/my)">
+        <OnOff
+          label="성도 화면의 기도응답 기록"
+          value={event.settings.member_enabled === true}
+          onLabel="켜짐"
+          offLabel="꺼짐 (이번 행사)"
+          disabled={busy}
+          onChange={(v) =>
+            onPatch(
+              { member_enabled: v },
+              v ? '기도응답 기록(/my)을 켤까요?\n성도 화면에 링크가 생기고 휴대폰 번호 등록을 받습니다.' : undefined
+            )
+          }
+        />
+        <p className="mt-2 text-[14px] text-ink-sub">2026-12-24 결정: 이번 행사에서는 끔. 끄면 /my 화면과 등록·로그인이 모두 닫힙니다.</p>
+      </Panel>
+      {event.settings.member_enabled === true && <MemberPinReset />}
       <QrPanel />
       <RetentionPanel event={event} onPatch={onPatch} busy={busy} />
     </div>

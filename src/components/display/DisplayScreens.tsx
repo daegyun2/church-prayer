@@ -300,7 +300,7 @@ export function ClosingScreen({ state }: { state: DisplayState }) {
     <div className="absolute inset-0">
       <Sky variant="night" glowX={960} />
       <div className="absolute" style={{ left: 960 - 300, top: 905 - 600 + 8 }}>
-        <PrayerTree size={600} lit={treePreview() ?? state.counts.approved} every={s.tree_branch_every} fullAt={s.tree_full_at} lightScale={1.3} />
+        <PrayerTree size={600} lit={treePreview() ?? state.counts.lit ?? state.counts.approved} every={s.tree_branch_every} fullAt={s.tree_full_at} lightScale={1.3} />
       </div>
       <Grass top={880} />
       <div className="absolute inset-x-0 top-[40px] flex justify-center">
@@ -311,9 +311,16 @@ export function ClosingScreen({ state }: { state: DisplayState }) {
         {stat('기도제목', state.counts.prayers, '건')}
         {stat('응원댓글', state.counts.chats, '건')}
       </div>
+      {/* 2026-12-24: 불빛 수 = 접수된 기도(숨김·삭제 제외) */}
+      <p
+        className="absolute inset-x-0 top-[196px] text-center text-[52px] font-extrabold leading-none text-white"
+        style={{ textShadow: '0 3px 14px rgba(0,0,0,0.5)' }}
+      >
+        오늘 <span style={{ color: YELLOW }}>{(state.counts.lit ?? state.counts.approved).toLocaleString('ko-KR')}개</span>의 기도가 빛이 되었습니다
+      </p>
       {state.closing_message && (
         <p
-          className="prewrap absolute inset-x-[240px] top-[216px] text-center text-[42px] font-bold leading-snug text-white"
+          className="prewrap absolute inset-x-[300px] top-[278px] text-center text-[36px] font-bold leading-snug text-white"
           style={{ textShadow: '0 3px 14px rgba(0,0,0,0.5)' }}
         >
           {state.closing_message}

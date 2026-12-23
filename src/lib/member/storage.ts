@@ -9,6 +9,8 @@ export const STORAGE_KEYS = {
   name: `${prefix}name`,
   consented: `${prefix}consented`,
   prayerDraft: `${prefix}prayer_draft`,
+  prayerChoice: `${prefix}prayer_choice`, // 기도 쓰기의 실명/익명·담당자만 선택 (쓰던 글과 함께 유지)
+  chatDraft: `${prefix}chat_draft`,
   outbox: `${prefix}outbox`,
   namePublic: `${prefix}name_public`,
   myChats: `${prefix}my_chats`, // 내가 보낸 채팅 seq (내 메시지 강조용)

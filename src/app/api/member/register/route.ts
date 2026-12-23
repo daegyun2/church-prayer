@@ -2,12 +2,14 @@ import { NextRequest } from 'next/server';
 import { isSameOriginRequest } from '@/lib/security';
 import { callRpc } from '@/lib/server/rpc';
 import { handleServerError, jsonError, jsonOk, readJsonBody, str } from '@/lib/server/http';
-import { memberStatus, setMemberCookie } from '@/lib/server/memberSession';
+import { memberStatus, setMemberCookie, memberOffResponse } from '@/lib/server/memberSession';
 
 export const dynamic = 'force-dynamic';
 
 /** 기도응답 기록: 처음 등록 (휴대폰 번호 + 4자리 PIN + 이름 + 동의) */
 export async function POST(request: NextRequest) {
+  const off = await memberOffResponse();
+  if (off) return off;
   if (!isSameOriginRequest(request)) return jsonError('bad_origin', 403);
   const body = await readJsonBody(request, 1024);
   const phone = str(body?.phone);

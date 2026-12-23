@@ -1,12 +1,14 @@
 import { NextRequest } from 'next/server';
 import { callRpc } from '@/lib/server/rpc';
 import { handleServerError, jsonError, jsonOk } from '@/lib/server/http';
-import { clearMemberCookie, readMemberToken } from '@/lib/server/memberSession';
+import { clearMemberCookie, readMemberToken, memberOffResponse } from '@/lib/server/memberSession';
 
 export const dynamic = 'force-dynamic';
 
 /** 내 기도 목록 + 응답 기록 (본인만). /my를 열 때 1번 */
 export async function GET(request: NextRequest) {
+  const off = await memberOffResponse();
+  if (off) return off;
   const token = readMemberToken(request);
   if (!token) return jsonError('unauthorized', 401);
   try {

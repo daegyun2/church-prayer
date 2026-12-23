@@ -1,38 +1,76 @@
 'use client';
 
-// 기도제목 입력 — docs/DESIGN.md 5장
-// 상태(초안·토글·완료 화면)는 이 컴포넌트 안에만 둔다 → 채팅 피드가 갱신돼도 다시 그려지지 않는다.
-// 초안은 localStorage에도 자동 저장.
+// 기도제목 쓰기 + 보낸 뒤 내 기도 (2026-12-24 재구성: 줄 서서 한 손으로, 기기당 1개)
+// - 아직 안 보냈으면: 큰 쓰기 칸. 실명/익명 + 보내기는 화면 아래 고정(엄지 위치, 자판이 올라오면 자판 위)
+// - 보냈으면: 쓰기 칸 대신 내 기도 + 순서 + [고치기](승인 대기일 때만) + [내 기도카드 저장]
+// - 쓰던 글과 선택은 바뀔 때마다 바로 이 폰에 저장 → 화면을 끄거나 나갔다 와도 그대로
+// 상태는 이 컴포넌트 안에만 둔다 → 댓글·기도 카드가 갱신돼도 다시 그려지지 않는다
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { CheckCircleIcon, CloudOffIcon, MonitorIcon } from '@/components/member/icons';
-import { Segmented } from '@/components/member/Segmented';
-import { StepNumber } from '@/components/member/StepNumber';
-import { addMyPrayer } from '@/lib/member/myPrayers';
+import { CheckCircleIcon, ClockIcon, DownloadIcon, PencilIcon } from '@/components/member/icons';
+import { MyPrayer, addMyPrayer, currentMyPrayer, replaceWithServerPrayer, updateMyPrayer, useMyPrayers } from '@/lib/member/myPrayers';
 import { messageForCode } from '@/lib/member/messages';
-import { submitViaOutbox } from '@/lib/member/outbox';
+import { onOutboxResult, submitViaOutbox } from '@/lib/member/outbox';
+import type { MyPrayerStatus, MyPrayersResult } from '@/lib/member/rest';
 import { STORAGE_KEYS, charCount, newUuid, readStorage, writeStorage } from '@/lib/member/storage';
+import { useMyPrayerStatus } from '@/lib/member/useMyPrayerStatus';
+import { useKeyboardInset, useOnScreen } from '@/lib/member/useOnScreen';
 
 type NameChoice = 'public' | 'anon';
-type ContentChoice = 'public' | 'private';
-
-interface SentState {
-  kind: 'sent' | 'queued';
-  content: string;
-  nameChoice: NameChoice;
-  contentChoice: ContentChoice;
-  autoApproved: boolean;
-  queuedReason?: 'network' | 'server' | 'rate_limited' | 'consent';
+interface Choice {
+  name: NameChoice;
+  priv: boolean; // 담당자만 보기
+  editSeq?: number; // 고치는 중인 기도 (쓰던 글 복원용)
 }
 
-function previewText(name: string, nameChoice: NameChoice, contentChoice: ContentChoice): string {
-  if (contentChoice === 'private') return '본당 화면과 기도 카드 목록에는 보이지 않고, 담당자만 보고 함께 기도해요';
-  if (nameChoice === 'anon') return "이름이 표시되지 않아요. 본당 화면과 '함께 기도하기'에 '익명'으로 보여요";
-  return `이름이 함께 표시돼요. 본당 화면과 '함께 기도하기'에 '${name}' 이름으로 보여요`;
+const PLACEHOLDER = '가족, 건강, 일터… 마음에 있는 기도를 한 장에 담아 주세요';
+
+function readChoice(): Choice {
+  try {
+    const c = JSON.parse(readStorage(STORAGE_KEYS.prayerChoice) ?? '{}') as Partial<Choice>;
+    return { name: c.name === 'anon' ? 'anon' : 'public', priv: c.priv === true, editSeq: typeof c.editSeq === 'number' ? c.editSeq : undefined };
+  } catch {
+    return { name: 'public', priv: false };
+  }
+}
+function saveChoice(c: Choice) {
+  writeStorage(STORAGE_KEYS.prayerChoice, JSON.stringify(c));
+}
+function saveDraft(text: string) {
+  writeStorage(STORAGE_KEYS.prayerDraft, text ? text : null);
 }
 
-function choiceSummary(nameChoice: NameChoice, contentChoice: ContentChoice): string {
-  return `${nameChoice === 'public' ? '실명' : '익명'} · ${contentChoice === 'public' ? '모두와 함께' : '담당자만'}`;
+/** 내 순서 예상: (앞 N개 + 내 것) ÷ 한 화면 실제 장수 × 넘김 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
+export function waitText(ahead: number, perPage: number, pageSec: number): string {
+  if (ahead <= 0) return '곧 화면에 나와요';
+  const pages = Math.ceil((ahead + 1) / Math.max(1, perPage));
+  const min = Math.ceil((pages * pageSec * 1.2) / 60);
+  const lead = `앞에 ${ahead.toLocaleString('ko-KR')}개 · `;
+  if (min <= 1) return `${lead}1분 안에 화면에 나와요`;
+  if (min <= 4) return `${lead}약 ${min}분 뒤 화면에 나와요`;
+  if (min < 10) return `${lead}5분 이상 걸려요`;
+  if (min < 20) return `${lead}10분 이상 걸려요`;
+  if (min < 30) return `${lead}20분 이상 걸려요`;
+  return `${lead}30분 이상 걸려요`;
+}
+
+function statusLine(p: MyPrayer, st: MyPrayerStatus | undefined, r: MyPrayersResult | null): { title: string; desc: string; done?: boolean } {
+  if (p.seq === undefined) return { title: '보내는 중이에요', desc: '인터넷이 연결되면 자동으로 보내 드려요.' };
+  if (!st || !r) return { title: '확인하고 있어요…', desc: '' };
+  switch (st.state) {
+    case 'pending':
+      return { title: '승인 대기', desc: '담당자가 확인한 뒤 본당 화면에 나와요.' };
+    case 'waiting':
+      return r.playing
+        ? { title: '화면에 나올 차례를 기다려요', desc: waitText(st.ahead ?? 0, r.per_page ?? 2.5, r.page_sec) }
+        : { title: '화면에 나올 차례를 기다려요', desc: `앞에 ${(st.ahead ?? 0).toLocaleString('ko-KR')}개 · 본당 화면이 잠시 쉬고 있어요` };
+    case 'displayed':
+      return { title: '화면에 나왔어요 🙏', desc: r.repeat ? '다시 돌아올 때 또 나와요.' : '', done: true };
+    case 'private':
+      return { title: '담당자만 보는 기도예요', desc: '본당 화면에는 나오지 않고, 담당자가 함께 기도해요.', done: true };
+    default:
+      return { title: '담당자 확인 중이에요', desc: '' };
+  }
 }
 
 function PrayerComposerImpl({
@@ -41,76 +79,126 @@ function PrayerComposerImpl({
   open,
   maxLen,
   onNeedConsent,
+  onToast,
+  onSaveImage,
 }: {
   deviceId: string;
   name: string;
   open: boolean;
   maxLen: number;
   onNeedConsent: () => void;
+  onToast: (msg: string) => void;
+  onSaveImage: (p: MyPrayer) => void;
 }) {
-  const [text, setText] = useState('');
-  const [nameChoice, setNameChoice] = useState<NameChoice>('public');
-  const [contentChoice, setContentChoice] = useState<ContentChoice>('public');
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState<SentState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const sendingRef = useRef(false);
-  const statusRef = useRef<HTMLDivElement>(null);
+  const prayers = useMyPrayers();
+  const mine = currentMyPrayer(prayers);
+  const status = useMyPrayerStatus(deviceId, prayers);
+  const myStatus = mine?.seq !== undefined ? status?.items.find((i) => i.seq === mine.seq) : undefined;
 
-  // 초안 복원
+  const [text, setText] = useState('');
+  const [choice, setChoice] = useState<Choice>({ name: 'public', priv: false });
+  const [editing, setEditing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [justSent, setJustSent] = useState(false);
+  const sendingRef = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const onScreen = useOnScreen(sectionRef, '0px');
+  const kb = useKeyboardInset();
+
+  // 쓰던 글·선택 복원 (고치던 중이었으면 고치기 화면으로)
   useEffect(() => {
-    const draft = readStorage(STORAGE_KEYS.prayerDraft);
-    if (draft) setText(draft);
+    setText(readStorage(STORAGE_KEYS.prayerDraft) ?? '');
+    const c = readChoice();
+    setChoice(c);
+    if (c.editSeq !== undefined) setEditing(true);
   }, []);
 
-  // 초안 자동 저장 (0.4초 디바운스)
+  // 이 폰에 저장된 내 기도가 없으면 한 번만 서버에서 되찾는다 (저장이 지워진 경우, 기기당 1개)
+  const restoredRef = useRef(false);
   useEffect(() => {
-    const t = setTimeout(() => writeStorage(STORAGE_KEYS.prayerDraft, text ? text : null), 400);
-    return () => clearTimeout(t);
-  }, [text]);
+    if (restoredRef.current || mine || !deviceId) return;
+    restoredRef.current = true;
+    fetch('/api/public/prayer/mine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ participantId: deviceId }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { prayer?: { seq: number; content: string; namePublic: boolean; contentPublic: boolean; createdAt: string } | null } | null) => {
+        const p = d?.prayer;
+        if (!p) return;
+        replaceWithServerPrayer('', {
+          id: `seq-${p.seq}`,
+          seq: p.seq,
+          content: p.content,
+          namePublic: p.namePublic,
+          contentPublic: p.contentPublic,
+          at: new Date(p.createdAt).getTime(),
+        });
+      })
+      .catch(() => {});
+  }, [mine, deviceId]);
 
-  // 완료 화면이 나오면 그 위치로 스크롤
+  // 고치던 기도가 승인·숨김 등으로 더는 고칠 수 없으면 고치기 화면을 닫는다
   useEffect(() => {
-    if (sent) statusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [sent]);
+    if (!editing || !myStatus) return;
+    if (myStatus.state !== 'pending') {
+      setEditing(false);
+      setError(null);
+      saveDraft('');
+      setText('');
+      const c = { ...choice, editSeq: undefined };
+      setChoice(c);
+      saveChoice(c);
+      onToast('담당자 확인이 끝나 이제는 고칠 수 없어요.');
+    }
+  }, [editing, myStatus, choice, onToast]);
+
+  // 백그라운드에서 '이미 보낸 기도가 있어요'가 오면 알림
+  useEffect(
+    () =>
+      onOutboxResult((item, outcome) => {
+        if (item.kind === 'prayer' && outcome.type === 'fail' && outcome.code === 'already_sent') onToast(messageForCode('already_sent'));
+      }),
+    [onToast]
+  );
 
   const count = charCount(text);
   const empty = text.trim().length === 0;
   const over = count > maxLen;
+  const composing = open && (!mine || (editing && mine.seq !== undefined));
+
+  function changeText(v: string) {
+    setText(v);
+    saveDraft(v); // 바로 저장 (화면을 꺼도 남게)
+  }
+  function changeChoice(c: Choice) {
+    setChoice(c);
+    saveChoice(c);
+  }
 
   async function send() {
-    // 중복 클릭 방지: ref로 즉시 잠금 (state 반영 전 연타도 차단) + 전송 1회당 requestId 1개
     if (sendingRef.current || empty || over) return;
     sendingRef.current = true;
     setSending(true);
     setError(null);
-    const snapshot = { content: text.trim(), nameChoice, contentChoice };
+    const content = text.trim();
     const requestId = newUuid();
-    addMyPrayer({
-      id: requestId,
-      content: text.trim(),
-      namePublic: nameChoice === 'public',
-      contentPublic: contentChoice === 'public',
-      at: Date.now(),
-    });
+    addMyPrayer({ id: requestId, content, namePublic: choice.name === 'public', contentPublic: !choice.priv, at: Date.now() });
     const outcome = await submitViaOutbox('prayer', requestId, {
       participantId: deviceId,
       name,
       content: text,
-      namePublic: nameChoice === 'public',
-      contentPublic: contentChoice === 'public',
+      namePublic: choice.name === 'public',
+      contentPublic: !choice.priv,
     });
-
-    if (outcome.type === 'ok' || outcome.type === 'retry') {
-      // retry: 미전송함에 보관됨 → 자동 재전송. 입력란은 비워 같은 글을 또 보내지 않게
-      setText('');
-      writeStorage(STORAGE_KEYS.prayerDraft, null);
-      setSent({
-        kind: outcome.type === 'ok' ? 'sent' : 'queued',
-        ...snapshot,
-        autoApproved: outcome.type === 'ok' && outcome.status === 'approved',
-        queuedReason: outcome.type === 'retry' ? outcome.reason : undefined,
-      });
+    if (outcome.type === 'ok' || outcome.type === 'retry' || outcome.code === 'already_sent') {
+      // retry: 이 폰에 보관됨 → 자동으로 다시 보냄. already_sent: 이미 보낸 기도로 바뀜
+      changeText('');
+      setJustSent(outcome.type !== 'fail');
+      if (outcome.type === 'fail') onToast(messageForCode('already_sent'));
+      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       if (outcome.code === 'no_consent') onNeedConsent();
       setError(messageForCode(outcome.code, outcome));
@@ -119,119 +207,195 @@ function PrayerComposerImpl({
     setSending(false);
   }
 
+  async function saveEdit() {
+    if (!mine || mine.seq === undefined || sendingRef.current || empty || over) return;
+    sendingRef.current = true;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/public/prayer/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participantId: deviceId, seq: mine.seq, content: text, namePublic: choice.name === 'public', contentPublic: !choice.priv }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; retryAfter?: number; maxLen?: number };
+      if (res.ok && data.ok) {
+        updateMyPrayer(mine.id, { content: text.trim(), namePublic: choice.name === 'public', contentPublic: !choice.priv });
+        stopEditing();
+        onToast('고친 기도를 보냈어요. 담당자가 다시 확인해요.');
+      } else {
+        if (data.code === 'no_consent') onNeedConsent();
+        if (data.code === 'not_editable') stopEditing();
+        setError(messageForCode(data.code ?? 'server_error', data));
+        if (data.code === 'not_editable') onToast(messageForCode('not_editable'));
+      }
+    } catch {
+      setError(messageForCode('network'));
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  function startEditing() {
+    if (!mine || mine.seq === undefined) return;
+    setError(null);
+    changeText(mine.content);
+    changeChoice({ name: mine.namePublic ? 'public' : 'anon', priv: !mine.contentPublic, editSeq: mine.seq });
+    setEditing(true);
+    setTimeout(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  }
+  function stopEditing() {
+    setEditing(false);
+    changeText('');
+    changeChoice({ name: choice.name, priv: choice.priv });
+  }
+
+  const line = mine ? statusLine(mine, myStatus, status) : null;
+  const canEdit = open && mine?.seq !== undefined && myStatus?.state === 'pending';
+  const hidden = myStatus?.state === 'hidden';
+
   return (
-    <section aria-labelledby="prayer-title" className="border-b border-line py-section">
-      <h2 id="prayer-title" className="text-section font-bold text-ink">
-        기도제목
-      </h2>
-
-      {sent ? (
-        <div ref={statusRef} role="status" className="mt-6 flex scroll-mt-4 flex-col items-center text-center">
-          {sent.kind === 'sent' ? (
-            <>
-              <CheckCircleIcon size={52} className="text-accent" />
-              <p className="mt-4 font-serif text-done font-bold text-ink">기도제목을 보냈어요</p>
-              <p className="mt-2 text-body text-ink-sub">
-                {sent.contentChoice === 'private'
-                  ? '담당자가 보고 함께 기도해요'
-                  : sent.autoApproved
-                    ? '곧 본당 화면에 올라가요'
-                    : '확인을 거쳐 곧 본당 화면에 올라가요'}
-              </p>
-            </>
-          ) : (
-            <>
-              <CloudOffIcon size={48} className="text-ink-sub" />
-              <p className="mt-4 text-section font-bold text-ink">
-                {sent.queuedReason === 'rate_limited' ? '잠시 후 자동으로 보내요' : '연결되면 자동으로 보내요'}
-              </p>
-              <p className="mt-2 text-body text-ink-sub">이 폰에 안전하게 보관해 두었어요.</p>
-            </>
+    <section ref={sectionRef} aria-labelledby="prayer-title" className="scroll-mt-4 pb-section pt-6">
+      {composing ? (
+        <>
+          <h2 id="prayer-title" className="text-section font-bold text-ink">
+            {editing ? '기도제목 고치기' : '기도제목 쓰기'}
+          </h2>
+          <label htmlFor="prayer-text" className="sr-only">
+            기도제목
+          </label>
+          <textarea
+            id="prayer-text"
+            value={text}
+            onChange={(e) => changeText(e.target.value)}
+            onBlur={(e) => saveDraft(e.target.value)}
+            rows={7}
+            placeholder={PLACEHOLDER}
+            className="mt-item block w-full resize-y rounded-ui border border-field-line bg-white p-4 text-input leading-relaxed text-ink placeholder:text-placeholder"
+          />
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <p className="text-sub-lg text-ink-sub">가족이 함께 쓰시면 한 장에 함께 적어 주세요</p>
+            <span className={`shrink-0 text-sub ${over ? 'font-bold text-danger' : 'text-ink-sub'}`}>
+              {count}/{maxLen}
+            </span>
+          </div>
+          <label className="mt-3 flex min-h-touch cursor-pointer items-center gap-3 rounded-ui bg-paper-2 px-4 py-2">
+            <input
+              type="checkbox"
+              checked={choice.priv}
+              onChange={(e) => changeChoice({ ...choice, priv: e.target.checked })}
+              className="h-6 w-6 shrink-0 accent-[#3A4D39]"
+            />
+            <span className="text-body text-ink">
+              담당자만 보기 <span className="text-sub-lg text-ink-sub">(본당 화면에 나오지 않아요)</span>
+            </span>
+          </label>
+          {editing && (
+            <button type="button" onClick={stopEditing} className="mt-2 min-h-touch text-label font-semibold text-ink-sub underline">
+              고치지 않고 돌아가기
+            </button>
           )}
-
-          <div className="mt-6 w-full rounded-ui bg-paper-2 p-4 text-left">
-            <p className="prewrap line-clamp-6 text-body text-ink">{sent.content}</p>
-            <p className="mt-2 text-sub text-ink-sub">{choiceSummary(sent.nameChoice, sent.contentChoice)}</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setSent(null)}
-            className="mt-6 h-btn w-full rounded-ui border border-accent bg-transparent text-label-lg font-bold text-accent"
-          >
-            기도제목 하나 더 쓰기
-          </button>
-        </div>
-      ) : !open ? (
-        <p className="mt-item rounded-ui bg-paper-2 p-4 text-body text-ink">
-          지금은 기도제목 접수 시간이 아니에요.
-          <br />
-          <span className="text-sub-lg text-ink-sub">접수가 시작되면 이 자리에 입력란이 나타나요.</span>
-        </p>
-      ) : (
-        <div className="mt-item flex flex-col gap-item">
-          <div>
-            <label htmlFor="prayer-text" className="mb-2 flex items-center gap-2 text-label-lg font-bold text-ink">
-              <StepNumber n={1} />
-              기도제목을 적어 주세요
-            </label>
-            <textarea
-              id="prayer-text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={5}
-              placeholder={'가정, 건강, 일터, 새해 소망…\n줄을 바꿔 써도 괜찮아요.'}
-              className="block w-full resize-y rounded-ui border border-field-line bg-white p-4 text-input text-ink placeholder:text-placeholder"
-            />
-            <div className={`mt-1 text-right text-sub ${over ? 'font-bold text-danger' : 'text-ink-sub'}`}>
-              {count} / {maxLen}자
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-item">
-            <div className="flex items-center gap-2 text-label-lg font-bold text-ink">
-              <StepNumber n={2} />
-              누구와 함께 기도할까요
-            </div>
-            <Segmented
-              label="이름"
-              value={nameChoice}
-              onChange={setNameChoice}
-              options={[
-                { value: 'public', label: '실명' },
-                { value: 'anon', label: '익명' },
-              ]}
-            />
-            <Segmented
-              label="기도내용"
-              value={contentChoice}
-              onChange={setContentChoice}
-              options={[
-                { value: 'public', label: '모두와 함께' },
-                { value: 'private', label: '담당자만' },
-              ]}
-            />
-            <p className="flex items-start gap-2 rounded-ui bg-paper-2 px-4 py-3 text-sub-lg text-ink">
-              <MonitorIcon size={22} className="mt-[2px] shrink-0 text-accent" />
-              <span>{previewText(name, nameChoice, contentChoice)}</span>
-            </p>
-          </div>
-
           {error && (
-            <p role="alert" className="text-body font-semibold text-danger">
+            <p role="alert" className="mt-3 text-body font-semibold text-danger">
               {error}
             </p>
           )}
 
-          <button
-            type="button"
-            onClick={send}
-            disabled={sending || empty || over}
-            className="h-btn rounded-ui bg-accent text-[20px] font-bold text-accent-fg disabled:bg-track disabled:text-placeholder"
-          >
-            {sending ? '보내는 중…' : '기도제목 보내기'}
-          </button>
+          {/* 아래 고정: 실명/익명 + 보내기 (쓰기 칸이 화면에 있을 때만) */}
+          <div aria-hidden={!onScreen} className="h-[148px]" />
+          {onScreen && (
+            <div
+              className="fixed inset-x-0 z-30 border-t border-line bg-paper/95 px-gutter pb-[max(12px,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
+              style={{ bottom: kb }}
+            >
+              <div className="mx-auto max-w-phone">
+                <div className="grid grid-cols-2 gap-1 rounded-ui bg-track p-[3px]" role="radiogroup" aria-label="이름 표시">
+                  {(['public', 'anon'] as const).map((v) => {
+                    const active = choice.name === v;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => changeChoice({ ...choice, name: v })}
+                        className={`h-seg truncate rounded-seg px-2 text-label transition-colors duration-seg ${
+                          active ? 'bg-accent font-bold text-accent-fg' : 'font-medium text-ink-sub'
+                        }`}
+                      >
+                        {v === 'public' ? `실명 (${name})` : '익명'}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={editing ? saveEdit : send}
+                  disabled={sending || empty || over}
+                  className="mt-2 h-btn w-full rounded-ui bg-accent text-[21px] font-bold text-accent-fg disabled:bg-track disabled:text-placeholder"
+                >
+                  {sending ? '보내는 중…' : editing ? '고친 기도 보내기' : '기도 보내기'}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : mine && line ? (
+        <div role="status">
+          <div className="flex flex-col items-center text-center">
+            <CheckCircleIcon size={48} className={hidden ? 'text-ink-sub' : 'text-accent'} />
+            <h2 id="prayer-title" className="mt-3 font-serif text-done font-bold text-ink">
+              {hidden ? '기도를 잘 받았어요' : '기도의 나무에 빛이 켜졌어요'}
+            </h2>
+            {justSent && !hidden && <p className="mt-1 text-body text-ink-sub">함께 기도할게요.</p>}
+          </div>
+
+          <div className="mt-item rounded-ui border border-line bg-white p-4">
+            <p className={`flex items-center gap-2 text-label-lg font-bold ${line.done ? 'text-accent' : 'text-ink'}`}>
+              {line.done ? <CheckCircleIcon size={22} /> : <ClockIcon size={22} />}
+              {line.title}
+            </p>
+            {line.desc && <p className="mt-1 text-body font-semibold text-ink">{line.desc}</p>}
+            <p className="prewrap mt-4 border-t border-line pt-3 text-body text-ink">{mine.content}</p>
+            <p className="mt-2 text-sub text-ink-sub">
+              {mine.namePublic ? `실명 (${name})` : '익명'}
+              {mine.contentPublic ? '' : ' · 담당자만 보기'}
+            </p>
+          </div>
+
+          <div className="mt-item flex flex-col gap-2">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={startEditing}
+                className="flex h-btn items-center justify-center gap-2 rounded-ui border border-accent bg-white text-label-lg font-bold text-accent"
+              >
+                <PencilIcon size={20} />
+                고치기
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onSaveImage(mine)}
+              className="flex h-btn items-center justify-center gap-2 rounded-ui bg-accent text-label-lg font-bold text-accent-fg"
+            >
+              <DownloadIcon size={22} />내 기도카드 저장
+            </button>
+            {canEdit && <p className="text-center text-sub text-ink-sub">승인되기 전까지만 고칠 수 있어요.</p>}
+          </div>
         </div>
+      ) : (
+        <>
+          <h2 id="prayer-title" className="text-section font-bold text-ink">
+            기도제목 쓰기
+          </h2>
+          <p className="mt-item rounded-ui bg-paper-2 p-4 text-body text-ink">
+            지금은 기도제목을 받는 시간이 아니에요.
+            <br />
+            <span className="text-sub-lg text-ink-sub">시작되면 이 자리에 쓰는 칸이 나타나요.</span>
+          </p>
+        </>
       )}
     </section>
   );

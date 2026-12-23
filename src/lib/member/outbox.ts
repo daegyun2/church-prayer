@@ -6,7 +6,7 @@
 // '동의 없음'(서버에서 참가자가 지워짐)이면 버리지 않고 보관 → 다시 동의하면 resumeAfterConsent()로 바로 보낸다.
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { removeMyPrayer, setMyPrayerSeq } from '@/lib/member/myPrayers';
+import { removeMyPrayer, replaceWithServerPrayer, setMyPrayerSeq } from '@/lib/member/myPrayers';
 import { STORAGE_KEYS, readStorage, writeStorage } from '@/lib/member/storage';
 
 export type OutboxKind = 'prayer' | 'chat';
@@ -24,7 +24,7 @@ export interface OutboxItem {
 export type SendOutcome =
   | { type: 'ok'; status?: string; seq?: number; duplicate: boolean }
   | { type: 'retry'; retryAfter?: number; reason: 'network' | 'server' | 'rate_limited' | 'consent' }
-  | { type: 'fail'; code: string; retryAfter?: number; maxLen?: number };
+  | { type: 'fail'; code: string; retryAfter?: number; maxLen?: number; data?: Record<string, unknown> };
 
 type ResultListener = (item: OutboxItem, outcome: SendOutcome, background: boolean) => void;
 
@@ -104,6 +104,7 @@ async function postItem(item: OutboxItem): Promise<SendOutcome> {
       code,
       retryAfter,
       maxLen: typeof data.maxLen === 'number' ? data.maxLen : undefined,
+      data,
     };
   } catch {
     return { type: 'retry', reason: 'network' };
@@ -128,7 +129,18 @@ async function sendAndSettle(item: OutboxItem, background: boolean): Promise<Sen
     // 내 기도 목록(이 폰): 성공하면 접수 번호 기록, 다시 보내지 않는 실패면 목록에서 뺌
     if (item.kind === 'prayer') {
       if (outcome.type === 'ok' && outcome.seq !== undefined) setMyPrayerSeq(item.id, outcome.seq);
-      else if (outcome.type === 'fail') removeMyPrayer(item.id);
+      else if (outcome.type === 'fail' && outcome.code === 'already_sent' && typeof outcome.data?.seq === 'number') {
+        // 기기당 1개: 이 기기가 이미 보낸 기도로 바꿔 보여 준다
+        const d = outcome.data;
+        replaceWithServerPrayer(item.id, {
+          id: `seq-${d.seq}`,
+          seq: d.seq as number,
+          content: typeof d.content === 'string' ? d.content : '',
+          namePublic: d.namePublic !== false,
+          contentPublic: d.contentPublic !== false,
+          at: typeof d.createdAt === 'string' ? new Date(d.createdAt).getTime() : Date.now(),
+        });
+      } else if (outcome.type === 'fail') removeMyPrayer(item.id);
     }
     resultListeners.forEach((l) => l(item, outcome, background));
     return outcome;

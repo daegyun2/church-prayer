@@ -3,6 +3,7 @@
 // 채팅 피드 폴링: Supabase REST 직접 (Vercel 미경유, Realtime 미사용)
 // - 4초 ± 0.5초 지터로 feed_seq > lastSeq만 조회
 // - 화면이 숨겨지면 중단, 다시 보이면 즉시 1회
+// - 2026-12-24: 응원 댓글 칸이 화면에 보일 때(active)만. 다시 보이면 즉시 1회 (받은 위치는 유지)
 // - 60초마다 최근 200개 전체 재조회 → 관리자가 숨긴 채팅을 폰에서도 제거
 
 import { useEffect, useRef, useState } from 'react';
@@ -13,19 +14,23 @@ const JITTER_MS = 500;
 const RESYNC_MS = 60_000;
 const KEEP = 200;
 
-export function useChatFeed(eventId: string | null) {
+export function useChatFeed(eventId: string | null, active = true) {
   const [items, setItems] = useState<FeedItem[]>([]);
   const lastSeqRef = useRef(0);
   const lastResyncRef = useRef(0);
   const pokeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (!eventId) return;
+    lastSeqRef.current = 0;
+    lastResyncRef.current = 0;
+    setItems([]);
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!eventId || !active) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let running = false;
-    lastSeqRef.current = 0;
-    lastResyncRef.current = 0;
 
     const schedule = () => {
       if (cancelled || document.hidden) return;
@@ -86,7 +91,7 @@ export function useChatFeed(eventId: string | null) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onVisibility);
     };
-  }, [eventId]);
+  }, [eventId, active]);
 
   /** 내 채팅 전송 직후 빨리 보이도록 즉시 조회 */
   const refreshSoon = () => setTimeout(() => pokeRef.current(), 600);
