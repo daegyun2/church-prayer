@@ -16,7 +16,7 @@ import { glowProgress } from '@/components/display/TreeGlow';
 import { PrayerGrid } from '@/components/display/PrayerGrid';
 import { Stage } from '@/components/display/Stage';
 import { TreeScene } from '@/components/display/TreeScene';
-import { TREE_DROP_CLOSING, TREE_SHIFT_FULL, TREE_SHIFT_LIVE } from '@/lib/display/treeLights';
+import { LIGHTS, TREE_VIEWS } from '@/lib/display/treeLights';
 import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
@@ -189,22 +189,24 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const cardsActive = mode === 'live' || mode === 'prayer_full';
   const full = mode === 'prayer_full';
   const chatShown = mode === 'live' && s.chat_visible;
-  const lit = treePreview() ?? state.counts.lit ?? state.counts.approved;
-  const shift = mode === 'live' ? TREE_SHIFT_LIVE : full ? TREE_SHIFT_FULL : 0;
-  // 마무리: 나무를 아래로 내려 언덕이 화면 맨 아래에 닿게 (위 문장과 나무 꼭대기 사이를 넉넉히)
-  const drop = mode === 'closing' ? TREE_DROP_CLOSING : 0;
-  // 줄기·가지 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수)
+  const closing = mode === 'closing';
+  // 잎 전구 수 = 접수된 기도 수 (미리보기 ?tree=). 마무리 화면은 전구를 모두 켠다
+  const counted = treePreview() ?? state.counts.lit ?? state.counts.approved;
+  const lit = closing ? LIGHTS.length : counted;
+  // 화면별 나무 위치·크기
+  const view = mode === 'live' ? TREE_VIEWS.live : full ? TREE_VIEWS.full : closing ? TREE_VIEWS.closing : TREE_VIEWS.guide;
+  // 줄기 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수). 마무리 화면은 전부 켠다
   const fullAt = s.tree_full_at || 500;
-  const glow = glowProgress(glowPreview() ?? state.counts.displayed ?? 0, fullAt);
+  const glow = closing ? 1 : glowProgress(glowPreview() ?? state.counts.displayed ?? 0, fullAt);
 
   return (
     <>
       <Stage>
-        <TreeScene shift={shift} drop={drop} glow={glow} lit={lit} fullAt={fullAt} showLights={mode !== 'guide'} dimLeft={cardsActive} />
+        <TreeScene view={view} glow={glow} lit={lit} fullAt={fullAt} showLights={mode !== 'guide'} dimLeft={cardsActive} />
 
         {cardsActive && (
           <>
-            <LiveOverlay state={state} lit={lit} full={full} />
+            <LiveOverlay state={state} lit={counted} full={full} />
             <div className="absolute" style={{ left: GRID_X, top: GRID_Y }}>
               <PrayerGrid
                 feeder={prayerFeeder}
@@ -223,7 +225,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
         )}
 
         {mode === 'guide' && <GuideOverlay state={state} />}
-        {mode === 'closing' && <ClosingOverlay state={state} lit={lit} />}
+        {mode === 'closing' && <ClosingOverlay state={state} lit={counted} />}
 
         {!connected && <div className="absolute right-6 top-6 h-3 w-3 rounded-full bg-amber-500/70" title="서버 연결 재시도 중" />}
       </Stage>

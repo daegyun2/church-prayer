@@ -1,123 +1,143 @@
 'use client';
 
-// 기도의 나무 '줄기·가지 빛' (2026-12-24 목사님 피드백, 같은 날 뿌리·부드러운 시작으로 개편)
-// - 잎 불빛(접수 즉시, 1건 = 1개)과 별개의 층. 기준은 LED에 실제로 '송출된' 기도 수
-// - 진행률 = 송출 수 / tree_full_at (시작 기준 없음, 송출 1개부터)
-//   뿌리 끝 → 밑동 → 줄기 → 가지 순서(측지 거리)로 번져 올라간다. 처음엔 뿌리 끝이 아주 희미하게, 진행할수록 범위와 밝기가 함께 오른다
-//   번지는 맨 앞은 조금 더 밝고, 경계는 부드럽게(띠 SOFT만큼 서서히 드러남)
-// - 지도: public/brand/tree-glow-map.png (무대 해상도로 상자만 잘라 둠, scripts/tree-glow-map.mjs로 생성 → 출력된 box를 MAP_BOX에)
-//   뿌리는 화면에 따로 그리지 않는다. 언덕과 같은 어두운 색이라 원래 안 보이고, 빛이 지나갈 때만 드러남
-// - 성능: 진행률이 바뀔 때만 다시 그린다(바뀌면 1.5초 동안 초당 12번 따라감). 평소에는 아무것도 하지 않음
+// 기도의 나무 '줄기 빛' (2026-12-24 새 그림 세트)
+// - 빛나는 그림(tree-night-glow.png)을 기본 그림 위에 조금씩 드러낸다. 자료는 scripts/tree-assets.mjs가 만든 두 장
+//   tree-glow-layer.png: RGB = 빛나는 그림, A = 빛 마스크(빛나는 그림 − 기본 그림, 가장자리 부드럽게)
+//   tree-glow-dist.png : 뿌리 끝(0) → 밑동 → 줄기 → 가지 끝(65535) 거리
+// - 진행률 = 송출 수 / tree_full_at (시작 기준 없음, 송출 1개부터). 거리가 짧은 곳부터 드러나고,
+//   맨 앞 경계는 부드러운 그라데이션(SOFT) + 조금 더 밝게(FRONT)
+// - 숫자가 바뀌면 1.5초에 걸쳐 따라간다. 성능: 거리순으로 정렬해 둔 픽셀 중 '이번에 바뀌는 거리 구간'만 고치고,
+//   바뀐 상자만 캔버스에 올린다. 그 밖의 때에는 아무것도 하지 않음
 
 import { memo, useEffect, useRef } from 'react';
+import { GLOW_BOX, TREE_GLOW_DIST, TREE_GLOW_LAYER } from '@/lib/display/treeLights';
 
-const MAP_SRC = '/brand/tree-glow-map.png';
-/** 지도 상자 (무대 px). scripts/tree-glow-map.mjs 실행 결과의 box */
-const MAP_BOX = { x: 417, y: 219, w: 1077, h: 820 };
-const SOFT = 0.035; // 앞쪽 경계가 서서히 드러나는 폭 (진행률 단위)
-const FRONT = 0.06; // 맨 앞의 조금 더 밝은 띠
+const SOFT = 0.03; // 드러나는 경계의 부드러운 폭 (진행률 단위)
+const FRONT = 0.05; // 맨 앞의 조금 더 밝은 띠
+const FRONT_LIFT = 0.3; // 맨 앞 밝기 (흰빛 쪽으로 30%)
 const EASE_MS = 1500;
 const STEP_MS = 83;
 
-interface GlowMap {
+interface GlowData {
+  /** 거리순으로 정렬한 픽셀 (상자 안 번호) */
   idx: Int32Array;
   dist: Float32Array;
-  weight: Float32Array;
+  rgb: Uint8Array; // idx 순서
+  alpha: Uint8Array; // 마스크, idx 순서
+  xs: Uint16Array;
+  ys: Uint16Array;
 }
 
-let mapPromise: Promise<GlowMap | null> | null = null;
-function loadMap(): Promise<GlowMap | null> {
-  if (mapPromise) return mapPromise;
-  mapPromise = new Promise((resolve) => {
+function loadImageData(src: string, w: number, h: number): Promise<Uint8ClampedArray | null> {
+  return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const { w, h } = MAP_BOX;
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
       const g = c.getContext('2d', { willReadFrequently: true });
       if (!g) return resolve(null);
       g.drawImage(img, 0, 0);
-      const d = g.getImageData(0, 0, w, h).data;
-      let n = 0;
-      for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 0 && d[i * 4 + 2] > 0) n++;
-      const idx = new Int32Array(n);
-      const dist = new Float32Array(n);
-      const weight = new Float32Array(n);
-      let k = 0;
-      for (let i = 0; i < w * h; i++) {
-        const b = d[i * 4 + 2];
-        if (!b || d[i * 4 + 3] === 0) continue;
-        idx[k] = i;
-        dist[k] = ((d[i * 4] << 8) | d[i * 4 + 1]) / 65535;
-        weight[k] = b / 255;
-        k++;
-      }
-      resolve({ idx, dist, weight });
+      resolve(g.getImageData(0, 0, w, h).data);
     };
     img.onerror = () => resolve(null);
-    img.src = MAP_SRC;
+    img.src = src;
   });
-  return mapPromise;
 }
 
-const smooth = (a: number, b: number, v: number) => {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
+let dataPromise: Promise<GlowData | null> | null = null;
+function loadGlow(): Promise<GlowData | null> {
+  if (dataPromise) return dataPromise;
+  const { w, h } = GLOW_BOX;
+  dataPromise = Promise.all([loadImageData(TREE_GLOW_LAYER, w, h), loadImageData(TREE_GLOW_DIST, w, h)]).then(([L, D]) => {
+    if (!L || !D) return null;
+    const list: number[] = [];
+    for (let i = 0; i < w * h; i++) if (L[i * 4 + 3] > 0 && D[i * 4 + 3] > 0) list.push(i);
+    const d = (i: number) => ((D[i * 4] << 8) | D[i * 4 + 1]) / 65535;
+    list.sort((a, b) => d(a) - d(b));
+    const n = list.length;
+    const out: GlowData = {
+      idx: new Int32Array(n),
+      dist: new Float32Array(n),
+      rgb: new Uint8Array(n * 3),
+      alpha: new Uint8Array(n),
+      xs: new Uint16Array(n),
+      ys: new Uint16Array(n),
+    };
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      out.idx[k] = i;
+      out.dist[k] = d(i);
+      out.rgb[k * 3] = L[i * 4];
+      out.rgb[k * 3 + 1] = L[i * 4 + 1];
+      out.rgb[k * 3 + 2] = L[i * 4 + 2];
+      out.alpha[k] = L[i * 4 + 3];
+      out.xs[k] = i % w;
+      out.ys[k] = Math.floor(i / w);
+    }
+    return out;
+  });
+  return dataPromise;
+}
+
+/** 정렬된 거리 배열에서 v 이상이 처음 나오는 자리 */
+function lowerBound(a: Float32Array, v: number): number {
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const st = useRef({ cur: -1, from: 0, to: 0, start: 0, raf: 0, last: 0, map: null as GlowMap | null });
-  /** 목표 진행률이 바뀌면 부르는 함수 (그리기 준비가 끝난 뒤 채워짐) */
+  const st = useRef({ cur: 0, painted: 0, from: 0, to: 0, start: 0, raf: 0, last: 0, data: null as GlowData | null });
   const kick = useRef<() => void>(() => {});
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const { w, h } = MAP_BOX;
-    const tmp = document.createElement('canvas');
-    tmp.width = w;
-    tmp.height = h;
-    const tctx = tmp.getContext('2d');
-    if (!ctx || !tctx) return;
-    const out = tctx.createImageData(w, h);
-    const px = out.data;
+    if (!ctx) return;
+    const { w, h } = GLOW_BOX;
+    const img = ctx.createImageData(w, h);
+    const px = img.data;
     const s = st.current;
 
+    /** 진행률 p로 다시 칠한다. 이전에 칠한 진행률과의 사이 구간만 */
     const paint = (p: number) => {
-      const m = s.map;
-      if (!m) return;
-      px.fill(0);
-      // 전체 밝기: 처음엔 아주 희미하게, 진행할수록 밝아짐
-      const level = 0.18 + 0.82 * smooth(0, 0.45, p);
-      if (p > 0) {
-        for (let k = 0; k < m.idx.length; k++) {
-          const gap = p - m.dist[k];
-          if (gap <= 0) continue;
+      const g = s.data;
+      if (!g) return;
+      const lo = Math.min(p, s.painted) - SOFT - FRONT - 0.001;
+      const hi = Math.max(p, s.painted) + 0.001;
+      const k0 = lowerBound(g.dist, lo);
+      const k1 = lowerBound(g.dist, hi);
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let k = k0; k < k1; k++) {
+        const gap = p - g.dist[k];
+        const o = g.idx[k] * 4;
+        if (gap <= 0) {
+          px[o + 3] = 0;
+        } else {
           const v = gap >= SOFT ? 1 : gap / SOFT;
-          const front = gap < FRONT ? 1 - gap / FRONT : 0;
-          const a = Math.min(1, m.weight[k] * v * level * (0.6 + 0.5 * front));
-          const o = m.idx[k] * 4;
-          px[o] = 255;
-          px[o + 1] = 196 + 40 * front;
-          px[o + 2] = 110 + 60 * front;
-          px[o + 3] = a * 255;
+          const f = gap < FRONT ? (1 - gap / FRONT) * FRONT_LIFT : 0;
+          const r = g.rgb[k * 3], gg = g.rgb[k * 3 + 1], b = g.rgb[k * 3 + 2];
+          px[o] = r + (255 - r) * f;
+          px[o + 1] = gg + (255 - gg) * f;
+          px[o + 2] = b + (255 - b) * f;
+          px[o + 3] = g.alpha[k] * v;
         }
+        const x = g.xs[k], y = g.ys[k];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
       }
-      tctx.putImageData(out, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      if (p > 0) {
-        // 은은한 발광(번짐) + 또렷한 윤곽
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.filter = 'blur(4px)';
-        ctx.drawImage(tmp, 0, 0);
-        ctx.filter = 'none';
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(tmp, 0, 0);
-      }
-      s.cur = p;
+      if (x1 >= x0) ctx.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+      s.painted = p;
     };
 
     const tick = (now: number) => {
@@ -125,13 +145,13 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
       if (now - s.last >= STEP_MS || t >= 1) {
         s.last = now;
         const e = 1 - Math.pow(1 - t, 3);
-        paint(s.from + (s.to - s.from) * e);
+        s.cur = s.from + (s.to - s.from) * e;
+        paint(s.cur);
       }
       s.raf = t < 1 ? requestAnimationFrame(tick) : 0;
     };
     kick.current = () => {
-      if (!s.map) return;
-      if (s.cur < 0) s.cur = 0; // 처음에도 0에서부터 부드럽게
+      if (!s.data) return;
       if (Math.abs(s.to - s.cur) < 0.0005) return;
       s.from = s.cur;
       s.start = performance.now();
@@ -139,9 +159,9 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
       if (!s.raf) s.raf = requestAnimationFrame(tick);
     };
     let alive = true;
-    loadMap().then((m) => {
-      if (!alive || !m) return;
-      s.map = m;
+    loadGlow().then((g) => {
+      if (!alive || !g) return;
+      s.data = g;
       kick.current();
     });
     return () => {
@@ -159,10 +179,10 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
   return (
     <canvas
       ref={canvasRef}
-      width={MAP_BOX.w}
-      height={MAP_BOX.h}
+      width={GLOW_BOX.w}
+      height={GLOW_BOX.h}
       className="absolute"
-      style={{ left: MAP_BOX.x, top: MAP_BOX.y, width: MAP_BOX.w, height: MAP_BOX.h, opacity: visible ? 1 : 0, transition: visible ? 'opacity 1.4s ease 1.2s' : 'opacity 0.6s ease' }}
+      style={{ left: GLOW_BOX.x, top: GLOW_BOX.y, width: GLOW_BOX.w, height: GLOW_BOX.h, opacity: visible ? 1 : 0, transition: visible ? 'opacity 1.4s ease 1.2s' : 'opacity 0.6s ease' }}
       aria-hidden="true"
     />
   );
@@ -170,7 +190,7 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
 
 export const TreeGlow = memo(TreeGlowImpl);
 
-/** 송출된 기도 수 → 줄기 빛 진행률. 송출 1개부터 바로, fullAt개에서 나무 전체 (2026-12-24: 시작 기준 없앰) */
+/** 송출된 기도 수 → 줄기 빛 진행률. 송출 1개부터 바로, fullAt개에서 나무 전체 */
 export function glowProgress(displayed: number, fullAt: number): number {
   return Math.min(1, Math.max(0, displayed) / Math.max(1, fullAt));
 }

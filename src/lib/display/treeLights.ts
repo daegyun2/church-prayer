@@ -1,65 +1,88 @@
-// 기도의 나무 (2026-12-24 그림 나무 개편, 기준 docs/design/led-live-reference.html)
-// - 그림: public/brand/tree-night.png (불빛 없는 나무). 무대 1920×1080에 그대로 깔고, 실시간 화면에서는 오른쪽으로 480px 옮긴다
-// - 불빛 자리: public/brand/tree-light-points.json (그림 기준 0~1 비율 좌표). 순서대로 기도 1건 = 1자리
-//   앞의 visibleInLive개는 오른쪽으로 옮겨도 화면 안에 있는 자리 → 실시간 화면에서는 이 수까지 다 보인다
+// 기도의 나무 (2026-12-24 새 그림 세트: 뿌리 있는 나무 + 빛나는 그림 + 전구 그림)
+// - 원본 2688×1512 세 장(public/brand/tree-night*.png)은 픽셀 단위로 맞춰져 있다. LED는 원본 대신
+//   scripts/tree-assets.mjs가 무대 크기(1920×1080)로 만든 자료만 불러온다 (tree-base.jpg, tree-glow-*.png, tree-bulbs-atlas.png)
+// - 전구 자리: public/brand/tree-light-points.json [x, y, 종류, 반지름(2688 기준)], 0~1 비율. 순서대로 기도 1건 = 1자리
+//   종류 p = 전구 그림에 실제로 그려진 전구(그 자리를 그림에서 드러냄), c = 그림에 없는 추가 자리(코드로 비슷하게 그림)
+// - 화면마다 나무 그림 전체를 옮기고 줄인다(TREE_VIEWS). 오른쪽 아래 생성 도구 표시(✦)는 QR·카드가 가리거나 화면 밖
 
 import data from '../../../public/brand/tree-light-points.json';
+import assets from './tree-assets.json';
 
-export const TREE_IMAGE = '/brand/tree-night.png';
+export const TREE_IMAGE = '/brand/tree-base.jpg';
+export const TREE_GLOW_LAYER = '/brand/tree-glow-layer.png';
+export const TREE_GLOW_DIST = '/brand/tree-glow-dist.png';
+export const TREE_BULB_ATLAS = '/brand/tree-bulbs-atlas.png';
 export const TREE_W = 1920;
 export const TREE_H = 1080;
+const K = TREE_W / 2688; // 원본 px → 무대 px
 
-/** 실시간·합심기도 화면에서 나무 그림을 오른쪽으로 옮기는 거리 */
-export const TREE_SHIFT_LIVE = 480;
-export const TREE_SHIFT_FULL = 640;
-/** 마무리 화면에서 나무 그림을 아래로 내리는 거리 (언덕이 화면 맨 아래에 닿고, 위 문장과 나무 꼭대기 사이가 넉넉하게) */
-export const TREE_DROP_CLOSING = 110;
+/** 화면별 나무 그림 위치: 무대 좌표 (x, y)에 s배로 (왼쪽 위 기준) */
+export interface TreeView {
+  x: number;
+  y: number;
+  s: number;
+}
+/**
+ * - 접속 안내: 가운데, 제목 아래로 살짝 줄임. ✦(그림 x 1806~1873, y 966~1033)는 오른쪽 아래 QR 상자 안
+ * - 실시간: 카드(x 56~940) 오른쪽에 나무 전체(수관 양 끝 x 290~1644, 뿌리)가 들어오게. ✦는 화면 밖
+ * - 합심기도: 카드가 넓어(x 56~1176) 더 작게. ✦는 화면 밖
+ * - 마무리: 가운데, 뿌리가 화면 맨 아래. ✦는 오른쪽 아래 통계 카드 안
+ */
+export const TREE_VIEWS = {
+  guide: { x: 109, y: 130, s: 0.88 },
+  live: { x: 651, y: 259, s: 0.76 },
+  full: { x: 984, y: 475, s: 0.56 },
+  closing: { x: 148, y: 177, s: 0.84 },
+} satisfies Record<string, TreeView>;
 
-/** 새 불빛이 떠오르는 자리 (나무 밑동, 그림 기준 좌표 → 무대 px) */
-export const TRUNK_BASE = { x: 0.503 * TREE_W, y: 0.8 * TREE_H };
+/** 새 불빛이 떠오르는 자리 (나무 밑동, 그림 안 px) */
+export const TRUNK_BASE = { x: assets.trunkBase.x, y: assets.trunkBase.y + 40 };
+/** 빛나는 그림 상자 (그림 안 px) */
+export const GLOW_BOX = assets.glowBox;
+export const BULB_CELL = assets.bulbCell;
+export const ATLAS_COLS = assets.atlasCols;
 
 export interface LightPoint {
   x: number; // 그림 안 px (0~1920)
   y: number; // 그림 안 px (0~1080)
-  k: number; // 크기 난수 0~1
-  o: number; // 밝기 0.62~1
-  tw: boolean; // 은은하게 반짝이는지 (3개 중 1개)
+  r: number; // 전구 반지름 (그림 안 px)
+  painted: boolean; // 그림 속 전구(p)인지
+  cell: number; // painted일 때 전구 조각 번호
+  tw: boolean; // 짧게 반짝이는지 (3개 중 1개)
   d: number; // 반짝임 주기(초)
-  ph: number; // 반짝임 위상
+  ph: number; // 반짝임 위상 0~1
 }
 
-const raw = data as unknown as { count: number; visibleInLive: number; points: [number, number][] };
+const raw = data as unknown as { count: number; points: [number, number, string, number][] };
 
-/** 고정 시드: 새로고침해도 불빛 크기·반짝임이 그대로 */
+/** 고정 시드: 새로고침해도 반짝임이 그대로 */
 function makeLights(): LightPoint[] {
   let seed = 7531;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
   };
-  return raw.points.map(([x, y], i) => ({
+  let cell = 0;
+  return raw.points.map(([x, y, kind, r], i) => ({
     x: x * TREE_W,
     y: y * TREE_H,
-    k: rand(),
-    o: 0.62 + rand() * 0.38,
+    r: r * K,
+    painted: kind === 'p',
+    cell: kind === 'p' ? cell++ : -1,
     tw: i % 3 === 0,
     d: 2.6 + rand() * 3.2,
-    ph: rand() * Math.PI * 2,
+    ph: rand(),
   }));
 }
 
 export const LIGHTS: LightPoint[] = makeLights();
-export const LIGHTS_VISIBLE_IN_LIVE = raw.visibleInLive;
 
-/**
- * 그림 왼쪽 끝 하늘색 (그림을 오른쪽으로 옮겼을 때 왼쪽 빈 곳을 채우는 세로 그라데이션).
- * tree-night.png 왼쪽 8px 평균에서 뽑음. 79.5% 부근이 언덕 경계
- */
-export const SKY_FILL =
-  'linear-gradient(180deg, rgb(21,22,42) 0%, rgb(16,17,35) 3%, rgb(16,17,37) 10%, rgb(19,22,41) 16%, rgb(21,23,43) 22.5%, rgb(24,23,44) 27.5%, rgb(24,26,47) 32.5%, rgb(29,30,51) 37.5%, rgb(30,31,53) 40%, rgb(40,37,64) 42.5%, rgb(46,42,67) 47.5%, rgb(52,47,70) 52.5%, rgb(58,50,73) 57.5%, rgb(68,58,75) 62.5%, rgb(78,65,80) 67.5%, rgb(87,71,82) 72.5%, rgb(96,76,85) 77.5%, rgb(90,72,82) 79%, rgb(41,37,48) 80%, rgb(20,20,33) 82.5%, rgb(18,18,30) 87.5%, rgb(9,11,22) 92.5%, rgb(8,10,22) 97.5%, rgb(14,14,24) 100%)';
-
-/** 그림 맨 윗줄 색 (마무리 화면에서 나무를 아래로 내릴 때 위쪽 하늘을 이 색으로 잇는다) */
-export const SKY_TOP = 'rgb(17,20,40)';
+/** 그림 왼쪽 끝 색 (그림을 오른쪽으로 옮기거나 줄였을 때 왼쪽 빈 곳을 잇는 세로 그라데이션) */
+export const SKY_FILL = assets.skyLeft;
+/** 그림 오른쪽 끝 색 (그림을 줄였을 때 오른쪽 빈 곳) */
+export const SKY_FILL_RIGHT = assets.skyRight;
+/** 그림 맨 윗줄 색 (그림을 아래로 내리거나 줄였을 때 위쪽 하늘을 잇는다) */
+export const SKY_TOP = assets.skyTop;
 
 /** 하늘의 별 (그림 기준 px, 기준 화면 led-guide-reference) */
 export const STARS: { x: number; y: number; r: number; o: number; d: number; dl: number }[] = [

@@ -1,17 +1,15 @@
 // 나의 기도카드 이미지 (E) — 폰 브라우저 안에서 canvas로 그린다 (서버 요청 없음)
 // 세로 1170×2532 (아이폰 잠금화면 비율). 위쪽 35%는 잠금화면 시계 자리로 비운다 (하늘·별만)
 // 구성: 2027 표어 → "나의 기도제목" → 내 기도 (자동 줄바꿈·글자 크기 조절) → 기도 문구 → 빛나는 기도의 나무
-// 나무는 LED와 같은 그림(2026-12-24): public/brand/tree-card.jpg = tree-night.png의 가운데(1920 기준 x 362~1562, y 190~960)를
-//   1170×751로 자른 것(86KB). 불빛은 LED와 같은 640곳을 모두 켠 모습(나무를 가득 채운 기도)
+// 나무는 LED와 같은 그림(2026-12-24 새 그림 세트): public/brand/tree-card.jpg = 기본 그림에 줄기 빛과 전구를 모두 켠 그림의
+//   가운데(수관 양 끝·뿌리 포함)를 카드 폭으로 줄인 것. scripts/tree-assets.mjs가 만든다(나무를 가득 채운 기도)
 // 저장 버튼을 누를 때만 불러온다 (dynamic import) → 성도 페이지 첫 로딩 크기에 영향 없음
 
-import { LIGHTS } from '@/lib/display/treeLights';
+import assets from '@/lib/display/tree-assets.json';
 
 const TREE_CARD_IMAGE = '/brand/tree-card.jpg';
-const CROP_X = 362; // 1920 기준 자른 왼쪽
-const CROP_Y = 190; // 1920 기준 자른 위쪽
-const CROP_K = 1170 / 1200; // 1920 기준 → 카드 px
-const TREE_IMG_H = 751;
+const TREE_IMG_H = assets.card.imageH;
+const TOP_COLOR = assets.card.topColor; // tree-card.jpg 맨 윗줄 색
 
 export const CARD_W = 1170;
 export const CARD_H = 2532;
@@ -111,7 +109,7 @@ function drawSky(ctx: CanvasRenderingContext2D, treeTop: number) {
   const g = ctx.createLinearGradient(0, 0, 0, treeTop);
   g.addColorStop(0, '#08091a');
   g.addColorStop(0.6, '#131430');
-  g.addColorStop(1, 'rgb(27,28,54)'); // tree-card.jpg 맨 윗줄 색
+  g.addColorStop(1, TOP_COLOR); // tree-card.jpg 맨 윗줄 색
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, CARD_W, treeTop + 2);
   ctx.fillStyle = 'rgb(7,10,20)'; // 그림 아래 끝 색 (그림을 못 불러왔을 때 대비)
@@ -131,49 +129,15 @@ function drawSky(ctx: CanvasRenderingContext2D, treeTop: number) {
   ctx.globalAlpha = 1;
 }
 
-/** 나무 그림 + 후광 + 불빛 전부 */
+/** 나무 그림 (줄기 빛 + 전구를 모두 켠 그림, scripts/tree-assets.mjs가 만든 tree-card.jpg) */
 function drawTree(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, treeTop: number) {
   if (img) ctx.drawImage(img, 0, treeTop, CARD_W, TREE_IMG_H);
   // 그림 위 경계를 하늘에 녹인다
   const fade = ctx.createLinearGradient(0, treeTop, 0, treeTop + 90);
-  fade.addColorStop(0, 'rgba(27,28,54,1)');
-  fade.addColorStop(1, 'rgba(27,28,54,0)');
+  fade.addColorStop(0, TOP_COLOR);
+  fade.addColorStop(1, TOP_COLOR.replace('rgb(', 'rgba(').replace(')', ',0)'));
   ctx.fillStyle = fade;
   ctx.fillRect(0, treeTop, CARD_W, 90);
-
-  const map = (x: number, y: number) => [(x - CROP_X) * CROP_K, treeTop + (y - CROP_Y) * CROP_K] as const;
-  // 후광 (나무를 가득 채운 모습)
-  const [cx, cy] = map(962, 480);
-  const aura = ctx.createRadialGradient(cx, cy, 20, cx, cy, 640);
-  aura.addColorStop(0, 'rgba(255,198,112,0.30)');
-  aura.addColorStop(0.45, 'rgba(255,186,96,0.10)');
-  aura.addColorStop(1, 'rgba(255,186,96,0)');
-  ctx.fillStyle = aura;
-  ctx.fillRect(0, treeTop - 200, CARD_W, TREE_IMG_H + 200);
-
-  // 불빛: LED와 같은 빛 모양을 한 장 만들어 찍는다
-  const S = 128;
-  const sprite = document.createElement('canvas');
-  sprite.width = sprite.height = S;
-  const sg = sprite.getContext('2d');
-  if (!sg) return;
-  const grad = sg.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-  grad.addColorStop(0, '#FFF9E6');
-  grad.addColorStop(0.14, '#FFE6AA');
-  grad.addColorStop(0.32, 'rgba(255,204,120,0.55)');
-  grad.addColorStop(0.7, 'rgba(246,180,80,0)');
-  sg.fillStyle = grad;
-  sg.fillRect(0, 0, S, S);
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const L of LIGHTS) {
-    const [x, y] = map(L.x, L.y);
-    if (x < -20 || x > CARD_W + 20) continue;
-    const size = (14 + L.k * 16) * CROP_K;
-    ctx.globalAlpha = L.o;
-    ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
-  }
-  ctx.restore();
 }
 
 function drawSlogan(ctx: CanvasRenderingContext2D, d: CardImageInput, top: number): number {
@@ -253,7 +217,7 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
 
   // 기도 패널: 표어 아래 ~ 나무 수관 위쪽 일부까지 (반투명)
   const panelTop = y + 28;
-  const panelBottomMax = treeTop + (300 - CROP_Y) * CROP_K; // 나무 꼭대기와 살짝만 겹치게
+  const panelBottomMax = treeTop + (210 - assets.card.y) * (assets.card.imageW / assets.card.w); // 나무 꼭대기(무대 y≈124)와 살짝만 겹치게
   const panelX = PAD - 30;
   const panelW = CARD_W - panelX * 2;
   const innerW = panelW - 120;

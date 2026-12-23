@@ -450,10 +450,10 @@ function TreeSettings({ event, onPatch, busy }: { event: AdminEvent; onPatch: (p
   return (
     <Panel title="기도의 나무">
       <p className="mb-3 text-[14px] text-ink-sub">
-        <b>잎 불빛</b>: 접수된 기도 1건마다 작은 전구가 하나 켜집니다(승인 전부터, 숨기거나 삭제하면 꺼짐). 불빛 자리는 640곳입니다.
+        <b>잎 불빛</b>: 접수된 기도 1건마다 작은 전구가 하나 켜집니다(승인 전부터, 숨기거나 삭제하면 꺼짐). 전구 자리는 657곳입니다.
         &lsquo;나무 전체&rsquo; 숫자에 이르면 나무 뒤 빛이 가장 밝아지고, LED 문구가 &lsquo;나무를 가득 채웠습니다&rsquo;로 바뀝니다.
         <br />
-        <b>줄기·가지 빛</b>: LED에 실제로 <b>송출된</b> 기도 수를 따릅니다. 송출 1개부터 뿌리 끝이 희미하게 빛나기 시작해
+        <b>줄기·가지 빛</b>: LED에 실제로 <b>송출된</b> 기도 수를 따릅니다. 송출 1개부터 언덕 위 뿌리 끝이 빛나기 시작해
         뿌리 → 밑동 → 줄기 → 가지로 번져 올라가고, &lsquo;나무 전체&rsquo; 수만큼 송출되면 나무 전체가 빛납니다.
         <br />
         미리 보기: LED 주소 뒤에 <code>?tree=240</code>(잎 불빛), <code>?glow=150</code>(줄기 빛, 송출 수)

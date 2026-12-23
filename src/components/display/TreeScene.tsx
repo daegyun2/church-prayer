@@ -1,21 +1,40 @@
 'use client';
 
-// 기도의 나무 배경 (모든 LED 모드 공용, 기준 docs/design/led-live-reference.html · led-guide-reference.html)
-// - 나무 그림 한 장을 계속 띄워 두고 shift(px)만 바꾼다 → 접속 안내(가운데) → 실시간(오른쪽 480px)으로 부드럽게 이동
-// - 불빛은 캔버스(2D) 하나에 그린다 (연출 중 30fps, 쉴 때는 반짝임이 바뀌는 순간에만)
-//   · 기도 1건 = 작은 전구 1개 (접수 즉시, 숨김·삭제되면 빠짐). 2026-12-24: 크리스마스 트리 전구처럼 또렷한 점
-//     지름 4~8px, 가장자리 선명(번짐 1~2px), 따뜻한 흰색 위주 + 금색 조금. 3개 중 1개는 밝기가 톡톡 바뀜(100% ↔ 55%), 최근 5개는 지름 10px
-//   · 새 기도가 오면 빛이 나무 밑동에서 떠올라 제자리에 앉는다
-//   · 불빛이 많을수록 나무 뒤 후광이 밝아진다 (fullAt에서 최대)
+// 기도의 나무 배경 (모든 LED 모드 공용) — 2026-12-24 새 그림 세트
+// 층 (아래부터)
+//   1. 기본 그림 tree-base.jpg (무대 크기로 한 번만 불러옴)
+//   2. 줄기 빛: 빛나는 그림을 송출 수만큼 드러냄 (TreeGlow, 바뀔 때만 다시 그림)
+//   3. 잎 전구: 기도 1건 = 전구 1개 (접수 즉시, 숨김·삭제되면 빠짐), tree-light-points.json 순서대로
+//      · p(그림 속 전구): 전구 그림에서 그 자리의 작은 원만 드러냄 (tree-bulbs-atlas.png 조각, 픽셀 자리 그대로)
+//      · c(추가 자리): 그림 속 전구와 비슷하게 코드로 그림 (따뜻한 흰색, 선명한 중심, 아주 작은 번짐)
+//      · 3개 중 1개는 짧게 반짝임, 최근 5개는 조금 더 밝게, 새 기도는 밑동에서 빛이 떠올라 제자리에 앉음
+//   전구는 캔버스 두 장: '고정' 층(대부분의 전구, 켜진 수가 바뀔 때만 다시 그림) + '움직임' 층(반짝임·최근 5개·떠오르기)
+//   움직임 층도 쉴 때는 반짝임 상태가 바뀌는 순간에만 다시 그림
+// 화면마다 그림 전체를 옮기고 줄인다(view). 그림 밖으로 드러나는 곳은 그림 가장자리 색으로 잇는다
 
 import { memo, useEffect, useRef } from 'react';
 import { TreeGlow } from '@/components/display/TreeGlow';
-import { LIGHTS, SKY_FILL, SKY_TOP, STARS, TREE_H, TREE_IMAGE, TREE_W, TRUNK_BASE } from '@/lib/display/treeLights';
+import {
+  ATLAS_COLS,
+  BULB_CELL,
+  LIGHTS,
+  SKY_FILL,
+  SKY_FILL_RIGHT,
+  SKY_TOP,
+  STARS,
+  TREE_BULB_ATLAS,
+  TREE_H,
+  TREE_IMAGE,
+  TREE_W,
+  TRUNK_BASE,
+  type LightPoint,
+  type TreeView,
+} from '@/lib/display/treeLights';
 
-// 캔버스는 불빛이 있는 수관 범위만 (전체 화면 캔버스를 매 프레임 올리는 비용을 줄임)
-const PAD = 40;
+// 전구 캔버스는 전구 자리 + 밑동(떠오르는 빛 출발점) 범위만
+const PAD = 24;
 const BOX = (() => {
-  let x0 = TREE_W, y0 = TREE_H, x1 = 0, y1 = 0;
+  let x0 = TRUNK_BASE.x, y0 = TRUNK_BASE.y, x1 = TRUNK_BASE.x, y1 = TRUNK_BASE.y;
   for (const l of LIGHTS) {
     x0 = Math.min(x0, l.x);
     y0 = Math.min(y0, l.y);
@@ -24,60 +43,57 @@ const BOX = (() => {
   }
   x0 = Math.max(0, Math.floor(x0 - PAD));
   y0 = Math.max(0, Math.floor(y0 - PAD));
-  x1 = Math.min(TREE_W, Math.ceil(Math.max(x1, TRUNK_BASE.x) + PAD));
-  y1 = Math.min(TREE_H, Math.ceil(Math.max(y1, TRUNK_BASE.y) + PAD));
+  x1 = Math.min(TREE_W, Math.ceil(x1 + PAD));
+  y1 = Math.min(TREE_H, Math.ceil(y1 + PAD));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 })();
 
 const FPS = 30; // 떠오르기·톡 켜지기 연출 중
-const IDLE_FPS = 15; // 반짝임만 있을 때 (은은한 반짝임은 15fps로도 충분)
-const FRESH = 5; // 최근 몇 개를 크게
-const FRESH_SIZE = 10; // 최근 5개 전구 지름(px)
-const POP_MS = 1800;
+const IDLE_FPS = 15; // 반짝임만 있을 때 (상태가 바뀔 때만 실제로 그림)
+const FRESH = 5; // 최근 몇 개를 조금 더 밝게
+const POP_MS = 900;
 const RISE_MS = 3200;
 const MAX_RISING = 8; // 한꺼번에 떠오르는 빛 수 (넘치면 바로 제자리에서 켜짐)
-const SPRITE = 128;
-// 전구는 또렷해야 해서 캔버스를 무대 해상도 그대로 쓴다 (대신 쉴 때는 반짝임이 바뀔 때만 다시 그림)
-const RES = 1;
-const BULB = 32; // 전구 그림 크기: 지름 24px 원 + 바깥 3px 옅은 번짐
-const BULB_SCALE = BULB / 24; // 그릴 크기 = 전구 지름 × 이 배율
-const WARM = '#FFF4D6';
-const GOLD = '#F6C65B';
-const bulbSize = (k: number) => 4 + k * 4; // 지름 4~8px
-const isGold = (i: number) => i % 4 === 1; // 4개 중 1개는 금색
+const FLASH_S = 0.35; // 반짝임 길이(초)
+const CODE_SPRITE = 32; // 코드 전구 그림: 중심 반지름 8px 기준
 
 type Riser = { index: number; start: number };
 
-/** 또렷한 전구: 가장자리 선명한 원 + 아주 얇은 번짐 */
-function makeBulb(color: string): HTMLCanvasElement {
+/** 코드로 그리는 전구 (c): 선명한 따뜻한 흰 중심 + 아주 작은 번짐. 중심 반지름 8px로 그려 두고 r에 맞춰 줄임 */
+function makeCodeBulb(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = c.height = BULB;
+  c.width = c.height = CODE_SPRITE;
   const g = c.getContext('2d')!;
-  const m = BULB / 2;
-  const halo = g.createRadialGradient(m, m, 11, m, m, m);
-  halo.addColorStop(0, 'rgba(255,236,190,0.35)');
-  halo.addColorStop(1, 'rgba(255,236,190,0)');
+  const m = CODE_SPRITE / 2;
+  const halo = g.createRadialGradient(m, m, 6, m, m, m);
+  halo.addColorStop(0, 'rgba(255,214,140,0.42)');
+  halo.addColorStop(0.45, 'rgba(255,204,120,0.12)');
+  halo.addColorStop(1, 'rgba(255,200,110,0)');
   g.fillStyle = halo;
-  g.fillRect(0, 0, BULB, BULB);
-  g.fillStyle = color;
+  g.fillRect(0, 0, CODE_SPRITE, CODE_SPRITE);
+  const core = g.createRadialGradient(m, m, 0, m, m, 8);
+  core.addColorStop(0, '#FFFDF4');
+  core.addColorStop(0.55, '#FFF1CF');
+  core.addColorStop(0.85, '#FFD995');
+  core.addColorStop(1, 'rgba(255,210,140,0)');
+  g.fillStyle = core;
   g.beginPath();
-  g.arc(m, m, 12, 0, Math.PI * 2);
+  g.arc(m, m, 8, 0, Math.PI * 2);
   g.fill();
   return c;
 }
 
-function makeRiserSprite(): HTMLCanvasElement {
+/** 반짝임·최근 전구에 얹는 옅은 빛 (lighter로 더함) */
+function makeFlare(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = c.height = SPRITE;
+  c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  const r = SPRITE / 2;
-  const grad = g.createRadialGradient(r, r, 0, r, r, r);
-  grad.addColorStop(0, '#FFFBEF');
-  grad.addColorStop(0.12, '#FFE3A0');
-  grad.addColorStop(0.3, 'rgba(255,210,130,0.45)');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,246,220,0.9)');
+  grad.addColorStop(0.25, 'rgba(255,220,150,0.35)');
   grad.addColorStop(1, 'rgba(255,200,110,0)');
   g.fillStyle = grad;
-  g.fillRect(0, 0, SPRITE, SPRITE);
+  g.fillRect(0, 0, 64, 64);
   return c;
 }
 
@@ -89,44 +105,34 @@ function bezier(p0: number, p1: number, p2: number, p3: number, t: number) {
   return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
 
-const LEFT_MASK = {
-  WebkitMaskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
-  maskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
-} as const;
-// 마무리: 그림을 가운데에 두고 아래로 내리므로 왼쪽 가장자리는 화면 밖, 위 가장자리만 하늘색으로 부드럽게 잇는다
-const CLOSING_MASK = {
-  WebkitMaskImage: 'linear-gradient(180deg, transparent 0px, #000 60px)',
-  maskImage: 'linear-gradient(180deg, transparent 0px, #000 60px)',
-} as const;
+const flashing = (L: LightPoint, t: number) => ((t / L.d + L.ph) % 1) * L.d < FLASH_S;
 
 function TreeSceneImpl({
-  shift,
-  drop = 0,
+  view,
   glow = 0,
   lit,
   fullAt,
   showLights,
   dimLeft,
 }: {
-  /** 나무 그림을 오른쪽으로 옮기는 거리(px). 0 = 가운데 */
-  shift: number;
-  /** 나무 그림을 아래로 내리는 거리(px). 마무리 화면에서 언덕이 화면 맨 아래에 닿게 */
-  drop?: number;
-  /** 줄기·가지 빛 진행률 0~1 (송출된 기도 수 기준, TreeGlow) */
+  /** 화면별 그림 위치·크기 (TREE_VIEWS) */
+  view: TreeView;
+  /** 줄기 빛 진행률 0~1 (송출 수 / tree_full_at) */
   glow?: number;
-  /** 켜진 불빛 수 (접수된 기도 수) */
+  /** 켜진 전구 수 (접수된 기도 수) */
   lit: number;
   /** 이 수에서 후광이 가장 밝음 */
   fullAt: number;
-  /** 접속 안내에서는 불빛 없이 그림만 */
+  /** 접속 안내에서는 빛 없이 그림만 */
   showLights: boolean;
   /** 왼쪽 글씨 영역을 어둡게 (실시간·합심기도) */
   dimLeft: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const state = useRef({ lit: 0, target: Math.min(lit, LIGHTS.length), born: new Map<number, number>(), risers: [] as Riser[], sizes: new Float32Array(LIGHTS.length), first: true, cleared: false, settleUntil: 0 });
+  const staticRef = useRef<HTMLCanvasElement>(null);
+  const liveRef = useRef<HTMLCanvasElement>(null);
+  const state = useRef({ lit: 0, target: Math.min(lit, LIGHTS.length), born: new Map<number, number>(), risers: [] as Riser[], first: true, settleUntil: 0, dirty: true });
 
-  // 불빛 수 변화 → 새로 켜질 빛은 밑동에서 떠오르게, 줄어든 빛은 바로 끔
+  // 켜진 수 변화 → 새 전구는 밑동에서 떠오르게, 줄어든 전구는 바로 끔
   useEffect(() => {
     const s = state.current;
     const target = Math.min(Math.max(0, lit), LIGHTS.length);
@@ -136,6 +142,7 @@ function TreeSceneImpl({
       s.first = false;
       s.lit = target;
       s.target = target;
+      s.dirty = true;
       return;
     }
     if (target > s.target) {
@@ -149,78 +156,99 @@ function TreeSceneImpl({
     }
     s.target = target;
     s.lit = target;
-    s.settleUntil = now + 4000;
+    s.settleUntil = now + 2000;
+    s.dirty = true;
   }, [lit, showLights]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const warm = makeBulb(WARM);
-    const gold = makeBulb(GOLD);
-    const riserSprite = makeRiserSprite();
+    const sc = staticRef.current;
+    const lc = liveRef.current;
+    if (!sc || !lc) return;
+    const sctx = sc.getContext('2d');
+    const lctx = lc.getContext('2d');
+    if (!sctx || !lctx) return;
+    const codeBulb = makeCodeBulb();
+    const flare = makeFlare();
+    const atlas = new Image();
+    let atlasReady = false;
     const s = state.current;
-    for (let i = 0; i < LIGHTS.length; i++) s.sizes[i] = bulbSize(LIGHTS[i].k);
-    /** 반짝임 켜짐/흐림 상태 (톡톡 바뀜) */
-    const twOn = (L: (typeof LIGHTS)[number], t: number) => ((t / L.d + L.ph / (Math.PI * 2)) % 1) < 0.5;
+
+    /** 전구 하나 (scale: 크기 배율, 떠오르기·톡 켜지기용) */
+    const drawBulb = (ctx: CanvasRenderingContext2D, L: LightPoint, x: number, y: number, scale = 1) => {
+      if (L.painted && atlasReady && scale === 1 && x === L.x && y === L.y) {
+        // 그림 속 전구: 픽셀 자리 그대로 (scripts/tree-assets.mjs와 같은 정수 자리)
+        const ax = (L.cell % ATLAS_COLS) * BULB_CELL;
+        const ay = Math.floor(L.cell / ATLAS_COLS) * BULB_CELL;
+        ctx.drawImage(atlas, ax, ay, BULB_CELL, BULB_CELL, Math.floor(L.x) - BULB_CELL / 2 - BOX.x, Math.floor(L.y) - BULB_CELL / 2 - BOX.y, BULB_CELL, BULB_CELL);
+        return;
+      }
+      const d = CODE_SPRITE * ((Math.max(1.6, L.r) * scale) / 8);
+      ctx.drawImage(codeBulb, x - d / 2 - BOX.x, y - d / 2 - BOX.y, d, d);
+    };
+    const drawFlare = (ctx: CanvasRenderingContext2D, L: LightPoint, k: number) => {
+      const d = Math.max(9, L.r * 4.5);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = k;
+      ctx.drawImage(flare, L.x - d / 2 - BOX.x, L.y - d / 2 - BOX.y, d, d);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    };
+
+    /** 고정 층: 반짝이지 않고, 최근 5개도 아니고, 연출 중도 아닌 전구 */
+    const inMotion = (i: number, n: number, rising: Set<number>) => LIGHTS[i].tw || i >= n - FRESH || rising.has(i) || s.born.has(i);
+    let staticKey = '';
+    const drawStatic = (rising: Set<number>) => {
+      const n = s.lit;
+      const key = `${n}|${atlasReady}|${s.born.size}|${rising.size}`;
+      if (key === staticKey && !s.dirty) return;
+      staticKey = key;
+      s.dirty = false;
+      sctx.clearRect(0, 0, BOX.w, BOX.h);
+      for (let i = 0; i < n; i++) if (!inMotion(i, n, rising)) drawBulb(sctx, LIGHTS[i], LIGHTS[i].x, LIGHTS[i].y);
+    };
 
     let raf = 0;
     let last = 0;
-    let lastKey = -1;
+    let lastKey = '';
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const busy = s.risers.length > 0 || s.born.size > 0 || now < s.settleUntil;
       if (now - last < 1000 / (busy ? FPS : IDLE_FPS) - 2) return;
       last = now;
+      const t = now / 1000;
+      const n = s.lit;
+      const rising = new Set(s.risers.map((r) => r.index));
+      drawStatic(rising);
       if (!busy) {
-        // 쉴 때: 반짝임 상태가 바뀐 경우에만 다시 그림
-        const t0 = now / 1000;
-        let key = s.lit * 7919;
-        for (let i = 0; i < s.lit; i += 3) if (LIGHTS[i].tw && twOn(LIGHTS[i], t0)) key = (key * 31 + i) % 2147483647;
+        // 쉴 때: 반짝이는 전구 목록이 바뀐 경우에만 다시 그림
+        let key = `${n}`;
+        for (let i = 0; i < n; i += 3) if (LIGHTS[i].tw && flashing(LIGHTS[i], t)) key += `,${i}`;
         if (key === lastKey) return;
         lastKey = key;
-      } else lastKey = -1;
-      // 불빛도 떠오르는 빛도 없으면 다시 그리지 않음 (한 번만 지움)
-      if (s.lit === 0 && s.risers.length === 0) {
-        if (!s.cleared) {
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          s.cleared = true;
-        }
-        return;
-      }
-      s.cleared = false;
-      ctx.setTransform(RES, 0, 0, RES, -BOX.x * RES, -BOX.y * RES);
-      ctx.clearRect(BOX.x, BOX.y, BOX.w, BOX.h);
-      ctx.globalCompositeOperation = 'source-over';
-      const t = now / 1000;
-      const rising = new Set(s.risers.map((r) => r.index));
-      const n = s.lit;
+      } else lastKey = '';
+
+      lctx.clearRect(0, 0, BOX.w, BOX.h);
       for (let i = 0; i < n; i++) {
-        if (rising.has(i)) continue;
+        if (!inMotion(i, n, rising) || rising.has(i)) continue;
         const L = LIGHTS[i];
-        const fresh = i >= n - FRESH;
-        // 크기는 부드럽게 (최근 5개 → 보통 크기로 줄어들 때)
-        const want = fresh ? FRESH_SIZE : bulbSize(L.k);
-        s.sizes[i] += (want - s.sizes[i]) * 0.08;
-        if (Math.abs(want - s.sizes[i]) < 0.05) s.sizes[i] = want;
-        let size = s.sizes[i];
-        let alpha = fresh ? 1 : 0.8 + 0.2 * L.o;
-        if (!fresh && L.tw && !twOn(L, t)) alpha = 0.55;
         const born = s.born.get(i);
         if (born !== undefined) {
           const p = (now - born) / POP_MS;
           if (p < 0) continue;
-          if (p >= 1) s.born.delete(i);
-          else {
-            size *= 0.2 + 0.8 * easeOutBack(p);
-            alpha *= Math.min(1, p * 2.5);
+          if (p >= 1) {
+            s.born.delete(i);
+            s.dirty = true;
+          } else {
+            lctx.globalAlpha = Math.min(1, p * 2.5);
+            drawBulb(lctx, L, L.x, L.y, 0.4 + 0.6 * easeOutBack(p));
+            lctx.globalAlpha = 1;
+            drawFlare(lctx, L, 0.6 * (1 - p));
+            continue;
           }
         }
-        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-        const d = size * BULB_SCALE;
-        ctx.drawImage(isGold(i) ? gold : warm, L.x - d / 2, L.y - d / 2, d, d);
+        drawBulb(lctx, L, L.x, L.y);
+        if (i >= n - FRESH) drawFlare(lctx, L, 0.5); // 최근 5개: 조금 더 밝게
+        else if (L.tw && flashing(L, t)) drawFlare(lctx, L, 0.75); // 짧게 반짝
       }
       // 떠오르는 빛: 밑동 → 제자리 (끝나면 그 자리에서 톡 켜짐)
       if (s.risers.length) {
@@ -240,42 +268,39 @@ function TreeSceneImpl({
           const e = easeInOut(p);
           const x = bezier(TRUNK_BASE.x, TRUNK_BASE.x, L.x, L.x, e);
           const y = bezier(TRUNK_BASE.y, TRUNK_BASE.y - 150, L.y + 240, L.y, e);
-          const a = p < 0.1 ? p / 0.1 : 1;
-          ctx.globalAlpha = a * 0.55;
-          ctx.drawImage(riserSprite, x - 16, y - 16, 32, 32);
-          ctx.globalAlpha = a;
-          const d = FRESH_SIZE * BULB_SCALE;
-          ctx.drawImage(warm, x - d / 2, y - d / 2, d, d);
+          lctx.globalAlpha = p < 0.1 ? p / 0.1 : 1;
+          const fake = { ...L, x, y };
+          drawFlare(lctx, fake, 0.8);
+          lctx.globalAlpha = p < 0.1 ? p / 0.1 : 1;
+          drawBulb(lctx, fake, x, y, 1.3);
+          lctx.globalAlpha = 1;
         }
         s.risers = keep;
       }
-      ctx.globalAlpha = 1;
     };
+    atlas.onload = () => {
+      atlasReady = true;
+      s.dirty = true;
+    };
+    atlas.src = TREE_BULB_ATLAS;
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   }, []);
 
   const f = Math.min(1, Math.max(0, lit) / Math.max(1, fullAt));
+  const lightsStyle = { left: BOX.x, top: BOX.y, width: BOX.w, height: BOX.h, opacity: showLights ? 1 : 0, transition: showLights ? 'opacity 1.4s ease 1.2s' : 'opacity 0.6s ease' };
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: SKY_TOP }} aria-hidden="true">
-      <div className="led-tree-layer absolute left-0 top-0" style={{ width: TREE_W, height: TREE_H, transform: `translate(${shift}px, ${drop}px)` }}>
-        {/* 그림 왼쪽(오른쪽으로 옮길 때 드러나는 곳)과 위(아래로 내릴 때 드러나는 곳)를 그림과 같은 하늘색으로 잇는다. 그림과 함께 움직임 */}
-        <div className="absolute" style={{ left: -1400, top: 0, width: 1680, height: TREE_H, background: SKY_FILL }} />
-        <div className="absolute" style={{ left: -1400, top: -700, width: TREE_W + 2800, height: 760, background: `linear-gradient(180deg, #0A0C1C 0%, ${SKY_TOP} 92%)` }} />
+      <div
+        className="led-tree-layer absolute left-0 top-0"
+        style={{ width: TREE_W, height: TREE_H, transformOrigin: '0 0', transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}
+      >
+        {/* 그림을 옮기거나 줄일 때 드러나는 왼쪽·오른쪽·위를 그림 가장자리 색으로 잇는다 (그림과 함께 움직임) */}
+        <div className="absolute" style={{ left: -2400, top: 0, width: 2402, height: TREE_H, background: SKY_FILL }} />
+        <div className="absolute" style={{ left: TREE_W - 2, top: 0, width: 2400, height: TREE_H, background: SKY_FILL_RIGHT }} />
+        <div className="absolute" style={{ left: -2400, top: -1400, width: TREE_W + 4800, height: 1402, background: `linear-gradient(180deg, #0A0B1A 0%, ${SKY_TOP} 100%)` }} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={TREE_IMAGE}
-          alt=""
-          width={TREE_W}
-          height={TREE_H}
-          className="absolute left-0 top-0"
-          style={{
-            width: TREE_W,
-            height: TREE_H,
-            // 마스크는 그리기 비용이 커서 필요한 화면에서만: 왼쪽 가장자리(옮길 때), 위 가장자리(마무리에서 내릴 때)
-            ...(drop > 0 ? CLOSING_MASK : LEFT_MASK),
-          }}
-        />
+        <img src={TREE_IMAGE} alt="" width={TREE_W} height={TREE_H} className="absolute left-0 top-0" style={{ width: TREE_W, height: TREE_H }} />
         {STARS.map((st, i) => (
           <span
             key={i}
@@ -283,28 +308,23 @@ function TreeSceneImpl({
             style={{ left: st.x, top: st.y, width: st.r, height: st.r, opacity: st.o, animationDuration: `${st.d}s`, animationDelay: `${st.dl}s` }}
           />
         ))}
-        {/* 나무 뒤 후광: 불빛이 많을수록 밝게 */}
+        {/* 나무 뒤 후광: 전구가 많을수록 조금 밝게 (그림의 빛을 해치지 않게 약하게) */}
         <div
           className="absolute rounded-full"
           style={{
-            left: 160,
+            left: 220,
             top: 120,
-            width: 1600,
+            width: 1500,
             height: 760,
-            background: 'radial-gradient(ellipse at 50% 48%, rgba(255,198,112,0.30) 0%, rgba(255,186,96,0.12) 38%, rgba(255,186,96,0) 68%)',
-            opacity: showLights ? 0.2 + 0.8 * f : 0,
+            background: 'radial-gradient(ellipse at 50% 50%, rgba(255,198,112,0.18) 0%, rgba(255,186,96,0.07) 40%, rgba(255,186,96,0) 68%)',
+            opacity: showLights ? 0.15 + 0.85 * f : 0,
             transition: 'opacity 2s ease',
           }}
         />
-        {/* 빛이 없을 때는 캔버스 자체를 두지 않는다 (방송 PC 부담) */}
+        {/* 줄기 빛 (빛이 없을 때는 캔버스 자체를 두지 않는다) */}
         {glow > 0 && <TreeGlow progress={glow} visible={showLights} />}
-        <canvas
-          ref={canvasRef}
-          width={Math.round(BOX.w * RES)}
-          height={Math.round(BOX.h * RES)}
-          className="absolute"
-          style={{ left: BOX.x, top: BOX.y, width: BOX.w, height: BOX.h, opacity: showLights ? 1 : 0, transition: showLights ? 'opacity 1.4s ease 1.2s' : 'opacity 0.6s ease' }}
-        />
+        <canvas ref={staticRef} width={BOX.w} height={BOX.h} className="absolute" style={lightsStyle} />
+        <canvas ref={liveRef} width={BOX.w} height={BOX.h} className="absolute" style={lightsStyle} />
       </div>
       {/* 글씨가 잘 보이게 위·왼쪽을 살짝 어둡게 */}
       <div className="absolute inset-x-0 top-0" style={{ height: 280, background: 'linear-gradient(180deg, rgba(6,5,16,0.55) 0%, rgba(6,5,16,0) 100%)' }} />
@@ -318,12 +338,13 @@ function TreeSceneImpl({
           transition: 'opacity 1.6s ease',
         }}
       />
+      {/* 접속 안내·마무리: 아래 글씨가 잘 보이게 아래쪽을 살짝 어둡게 */}
       <div
         className="absolute inset-x-0"
         style={{
-          top: 660,
-          height: 420,
-          background: 'linear-gradient(180deg, rgba(6,5,16,0) 0%, rgba(6,5,16,0.5) 45%, rgba(6,5,16,0.85) 100%)',
+          top: 700,
+          height: 380,
+          background: 'linear-gradient(180deg, rgba(6,5,16,0) 0%, rgba(6,5,16,0.35) 55%, rgba(6,5,16,0.6) 100%)',
           opacity: dimLeft ? 0 : 1,
           transition: 'opacity 1.6s ease',
         }}

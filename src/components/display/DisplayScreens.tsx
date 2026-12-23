@@ -145,7 +145,11 @@ export function ClosingOverlay({ state, lit }: { state: DisplayState; lit: numbe
         {state.closing_message && <p className="prewrap m-0 mt-1 text-center text-[34px] font-medium leading-snug text-[#EAE4F7]">{state.closing_message}</p>}
       </div>
 
-      <div className="absolute flex gap-12 text-right" style={{ right: 80, top: 912 }}>
+      {/* 통계 카드: 나무 그림 오른쪽 아래의 생성 도구 표시(✦, 이 화면에서 무대 약 x 1665~1721, y 988~1045)를 가린다 */}
+      <div
+        className="absolute flex gap-12 rounded-[24px] border border-white/10 px-10 py-7 text-right"
+        style={{ right: 40, bottom: 24, background: 'rgb(16,13,32)', boxShadow: '0 8px 40px rgba(0,0,0,0.35)' }}
+      >
         <Stat label="함께한 성도" value={c.participants} unit="명" />
         <Stat label="응원 댓글" value={c.chats} unit="개" />
       </div>

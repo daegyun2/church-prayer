@@ -192,14 +192,13 @@
 ### 5-2. LED `/display` (16:9, 어두운 예배당)
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
-- **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(`public/brand/tree-night.png`), 실시간은 나무를 오른쪽 480px로 옮기고 왼쪽 위 큰 숫자 + 기도 카드 2×2, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 올라가는 알약(최대 5개). 표어는 접속 안내에만
+- **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(새 그림 세트: `tree-night.png` 기본·`tree-night-glow.png`·`tree-night-bulbs.png`, `scripts/tree-assets.mjs`로 화면용 자료 생성), 실시간은 나무 전체를 오른쪽에 줄여 놓고 왼쪽 위 큰 숫자 + 기도 카드 2×2, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 올라가는 알약(최대 5개). 표어는 접속 안내에만
 - 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
 - **기도: 스크롤 대신 카드 4장(2×2)씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). **카드 크기 고정**, 칸에 안 들어가면 글자만 축소(40→최소 26px). '혼자 한 화면' 규칙 없음(2026-12-24). 화면에 올린 순간 커서, 넘길 때 resume 보고
 - **응원댓글: 최신 위주** (`get_display_queue(..., p_tail)`, 최신 6개만 대기). 밀린 것은 건너뛴다(폰 채팅창에는 전부 남음)
-- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). 정해진 640곳(`public/brand/tree-light-points.json`)에 순서대로 1건 = 1자리. 캔버스 2D(30fps/쉴 때 15fps), 새 기도는 밑동에서 떠오름, 최근 5개 크게. `tree_full_at`(기본 500)에서 후광 최대 + "나무를 가득 채웠습니다". 가지 규칙(`tree_branch_every`)은 2026-12-24 없앰. 미리보기 `?tree=N`
-- 잎 불빛은 **작은 전구**(지름 4~8px 또렷한 점, 따뜻한 흰색 위주 + 금색, 3개 중 1개 톡톡 반짝임, 최근 5개 10px) (2026-12-24)
-- **줄기·가지 빛** (2026-12-24): 잎 불빛과 별개 층, **송출된 기도 수**(`counts.displayed`) 기준. 진행률 = 송출 수 / `tree_full_at`, **송출 1개부터**(시작 기준 없음) 뿌리 끝 → 밑동 → 줄기 → 가지로 희미하게 시작해 번짐. 뿌리 6갈래는 빛이 지날 때만 보임. 지도 `public/brand/tree-glow-map.png`(`scripts/tree-glow-map.mjs`), 진행률이 바뀔 때만 다시 그림. 미리보기 `?glow=N`
+- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). 정해진 657곳(`public/brand/tree-light-points.json`, 그림 속 전구 444곳 먼저)에 순서대로 1건 = 1자리. 그림 속 전구는 전구 그림에서 그 자리만 드러내고 추가 자리는 코드로 그림. 캔버스 2장(고정/움직임), 새 기도는 밑동에서 떠오름, 최근 5개 조금 더 밝게. 마무리는 전부 켬. `tree_full_at`(기본 500)에서 후광 최대 + "나무를 가득 채웠습니다". 가지 규칙(`tree_branch_every`)은 2026-12-24 없앰. 미리보기 `?tree=N`
+- **줄기·가지 빛** (2026-12-24): 잎 불빛과 별개 층, **송출된 기도 수**(`counts.displayed`) 기준. 진행률 = 송출 수 / `tree_full_at`, **송출 1개부터**(시작 기준 없음) 빛나는 그림을 언덕 위 뿌리 끝 → 밑동 → 줄기 → 가지 순서로 드러냄(`tree-glow-layer.png` + 거리 `tree-glow-dist.png`), 진행률이 바뀔 때 바뀐 구간만 다시 그림. 마무리는 전부. 미리보기 `?glow=N`
 - 기도 카드 공감 수: `useAmenCounts` 5초, `get_prayer_wall(p_with_cards=false)`
 - 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
 - 송출 위치 보고: 항목이 화면에 완전히 표시되면 `/api/display/cursor`로 보고 → 새로고침/재시작 시 커서 다음부터 이어서 송출
@@ -317,7 +316,7 @@ CRON_SECRET=
 | B | 함께 기도하기 탭 + '함께 기도합니다'. 폰은 탭이 열려 있을 때만 `get_prayer_wall` 10초(그동안 채팅 폴링 멈춤). 관리자 `amen_enabled`로 즉시 끔 | `PrayerWall.tsx`, `usePrayerWall.ts`, `202612231200_amen`, `202612231300_prayer_wall_poll` |
 | C | 이름 선택 문구 `실명 / 익명` | `PrayerComposer.tsx` |
 | D | 내 기도 순서: 보낸 기도는 폰 localStorage(`my_prayers`), 상태는 `get_my_prayers` 15초(끝나지 않은 기도가 있을 때만). 2026-12-24부터 쓰기 칸 자리에 표시(5-1) | `PrayerComposer.tsx`, `202612231500_my_prayers`, `202612240900_one_prayer` |
-| E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import. 2026-12-24: 나무는 LED와 같은 그림(`public/brand/tree-card.jpg`, tree-night.png 가운데를 자른 86KB) + 불빛 640곳 전부 | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
+| E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import. 2026-12-24: 나무는 LED와 같은 그림(`public/brand/tree-card.jpg`, 줄기 빛·전구를 모두 켠 그림, `scripts/tree-assets.mjs`) | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
 | F | `/my` 기도응답 기록: 번호 HMAC·PIN bcrypt, 5회 15분 잠금·누적 10회 관리자 초기화, 기기 UUID로 당일 기도 연결. 성도용이라 4자리 PIN 허용(관리자 PIN 금지와 별개, 사용자 결정 2026-12-23) | `src/app/my`, `src/app/api/member/*`, `202612231700_member` |
 | G | 부하 테스트 `WALL`·`AMENS`, OPERATIONS 6장 | `loadtest/member.js` |
 
