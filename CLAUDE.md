@@ -314,7 +314,7 @@ CRON_SECRET=
 | B | 함께 기도하기 탭 + '함께 기도합니다'. 폰은 탭이 열려 있을 때만 `get_prayer_wall` 10초(그동안 채팅 폴링 멈춤). 관리자 `amen_enabled`로 즉시 끔 | `PrayerWall.tsx`, `usePrayerWall.ts`, `202612231200_amen`, `202612231300_prayer_wall_poll` |
 | C | 이름 선택 문구 `실명 / 익명` | `PrayerComposer.tsx` |
 | D | 내 기도 순서: 보낸 기도는 폰 localStorage(`my_prayers`), 상태는 `get_my_prayers` 15초(끝나지 않은 기도가 있을 때만). 2026-12-24부터 쓰기 칸 자리에 표시(5-1) | `PrayerComposer.tsx`, `202612231500_my_prayers`, `202612240900_one_prayer` |
-| E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
+| E | 기도카드 이미지: 폰 canvas 1170×2532, 위 35% 비움. 저장 버튼을 누를 때만 dynamic import. 2026-12-24: 나무는 LED와 같은 그림(`public/brand/tree-card.jpg`, tree-night.png 가운데를 자른 86KB) + 불빛 640곳 전부 | `prayerCardImage.ts`, `PrayerCardSheet.tsx` |
 | F | `/my` 기도응답 기록: 번호 HMAC·PIN bcrypt, 5회 15분 잠금·누적 10회 관리자 초기화, 기기 UUID로 당일 기도 연결. 성도용이라 4자리 PIN 허용(관리자 PIN 금지와 별개, 사용자 결정 2026-12-23) | `src/app/my`, `src/app/api/member/*`, `202612231700_member` |
 | G | 부하 테스트 `WALL`·`AMENS`, OPERATIONS 6장 | `loadtest/member.js` |
 

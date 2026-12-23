@@ -8,7 +8,7 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import { CheckCircleIcon, ClockIcon, DownloadIcon, PencilIcon } from '@/components/member/icons';
-import { MyPrayer, addMyPrayer, currentMyPrayer, replaceWithServerPrayer, updateMyPrayer, useMyPrayers } from '@/lib/member/myPrayers';
+import { MyPrayer, addMyPrayer, currentMyPrayer, forgetMissingPrayers, replaceWithServerPrayer, updateMyPrayer, useMyPrayers } from '@/lib/member/myPrayers';
 import { messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, submitViaOutbox } from '@/lib/member/outbox';
 import type { MyPrayerStatus, MyPrayersResult } from '@/lib/member/rest';
@@ -138,6 +138,11 @@ function PrayerComposerImpl({
       })
       .catch(() => {});
   }, [mine, deviceId]);
+
+  // 서버에 없는 기도(행사 데이터가 지워짐)는 이 폰에서도 잊는다 → 쓰기 칸으로 돌아감, 기도카드 저장도 사라짐
+  useEffect(() => {
+    if (status) forgetMissingPrayers(new Set(status.items.map((i) => i.seq)));
+  }, [status]);
 
   // 고치던 기도가 승인·숨김 등으로 더는 고칠 수 없으면 고치기 화면을 닫는다
   useEffect(() => {

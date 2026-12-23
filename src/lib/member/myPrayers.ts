@@ -71,6 +71,15 @@ export function replaceWithServerPrayer(tempId: string, p: MyPrayer) {
   save([p, ...cur]);
 }
 
+/** 서버에 더는 없는 기도는 이 폰에서도 잊는다 (행사 데이터 정리·테스트 데이터 삭제 뒤 옛 기도가 남지 않게)
+ *  - 서버 번호(seq)가 있는 것만 대상. 아직 보내는 중(번호 없음)인 기도는 그대로 둔다
+ *  - 숨김·삭제(soft)는 서버에 남아 있으므로 여기서 지워지지 않는다 (그 폰은 '담당자 확인 중'을 보여 줌) */
+export function forgetMissingPrayers(serverSeqs: Set<number>) {
+  const cur = load();
+  if (!cur.some((x) => x.seq !== undefined && !serverSeqs.has(x.seq))) return;
+  save(cur.filter((x) => x.seq === undefined || serverSeqs.has(x.seq)));
+}
+
 /** 이 폰의 내 기도 (기기당 1개라 맨 앞 하나) */
 export function currentMyPrayer(list: MyPrayer[]): MyPrayer | null {
   return list[0] ?? null;

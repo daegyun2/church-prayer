@@ -1,15 +1,23 @@
 // 나의 기도카드 이미지 (E) — 폰 브라우저 안에서 canvas로 그린다 (서버 요청 없음)
 // 세로 1170×2532 (아이폰 잠금화면 비율). 위쪽 35%는 잠금화면 시계 자리로 비운다 (하늘·별만)
 // 구성: 2027 표어 → "나의 기도제목" → 내 기도 (자동 줄바꿈·글자 크기 조절) → 기도 문구 → 빛나는 기도의 나무
+// 나무는 LED와 같은 그림(2026-12-24): public/brand/tree-card.jpg = tree-night.png의 가운데(1920 기준 x 362~1562, y 190~960)를
+//   1170×751로 자른 것(86KB). 불빛은 LED와 같은 640곳을 모두 켠 모습(나무를 가득 채운 기도)
 // 저장 버튼을 누를 때만 불러온다 (dynamic import) → 성도 페이지 첫 로딩 크기에 영향 없음
 
-import { TREE_VIEW, treeGeometry, treeLights } from '@/lib/display/treeGeometry';
+import { LIGHTS } from '@/lib/display/treeLights';
+
+const TREE_CARD_IMAGE = '/brand/tree-card.jpg';
+const CROP_X = 362; // 1920 기준 자른 왼쪽
+const CROP_Y = 190; // 1920 기준 자른 위쪽
+const CROP_K = 1170 / 1200; // 1920 기준 → 카드 px
+const TREE_IMG_H = 751;
 
 export const CARD_W = 1170;
 export const CARD_H = 2532;
 const CLOCK_ZONE = Math.round(CARD_H * 0.35); // 886px: 시계·날짜 자리
 const PAD = 110;
-const YELLOW = '#ffd84a';
+const YELLOW = '#F6C65B'; // LED와 같은 금색
 const FALLBACK_SANS = "Pretendard, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 // next/font는 글꼴 이름을 바꿔 붙이므로, 페이지에 실제로 적용된 이름을 그대로 쓴다
 let SANS = FALLBACK_SANS;
@@ -89,36 +97,83 @@ async function ensureFonts() {
   }
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D) {
-  const g = ctx.createLinearGradient(0, 0, 0, CARD_H);
-  g.addColorStop(0, '#070a24');
-  g.addColorStop(0.35, '#121445');
-  g.addColorStop(0.7, '#2a1f5c');
-  g.addColorStop(0.88, '#6b3d6e');
-  g.addColorStop(1, '#c46a4a');
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null); // 그림을 못 불러와도 하늘·불빛으로 그린다
+    img.src = src;
+  });
+}
+
+/** 하늘(그림 위쪽 색으로 이어지는 세로 그라데이션) + 별 */
+function drawSky(ctx: CanvasRenderingContext2D, treeTop: number) {
+  const g = ctx.createLinearGradient(0, 0, 0, treeTop);
+  g.addColorStop(0, '#08091a');
+  g.addColorStop(0.6, '#131430');
+  g.addColorStop(1, 'rgb(27,28,54)'); // tree-card.jpg 맨 윗줄 색
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, CARD_W, CARD_H);
+  ctx.fillRect(0, 0, CARD_W, treeTop + 2);
+  ctx.fillStyle = 'rgb(7,10,20)'; // 그림 아래 끝 색 (그림을 못 불러왔을 때 대비)
+  ctx.fillRect(0, treeTop, CARD_W, CARD_H - treeTop);
 
-  // 지평선 빛
-  const glow = ctx.createRadialGradient(CARD_W / 2, CARD_H + 120, 40, CARD_W / 2, CARD_H + 120, 900);
-  glow.addColorStop(0, 'rgba(255,190,110,0.75)');
-  glow.addColorStop(1, 'rgba(255,190,110,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, CARD_H - 1000, CARD_W, 1000);
-
-  // 별 (고정 시드)
   const r = rng(2027);
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 120; i++) {
     const x = r() * CARD_W;
-    const y = r() * CARD_H * 0.62;
-    const s = r() * 2.4 + 0.6;
-    ctx.globalAlpha = 0.25 + r() * 0.6;
+    const y = r() * treeTop;
+    const s = r() * 2.2 + 0.6;
+    ctx.globalAlpha = 0.2 + r() * 0.55;
     ctx.fillStyle = '#fff8e6';
     ctx.beginPath();
     ctx.arc(x, y, s, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+}
+
+/** 나무 그림 + 후광 + 불빛 전부 */
+function drawTree(ctx: CanvasRenderingContext2D, img: HTMLImageElement | null, treeTop: number) {
+  if (img) ctx.drawImage(img, 0, treeTop, CARD_W, TREE_IMG_H);
+  // 그림 위 경계를 하늘에 녹인다
+  const fade = ctx.createLinearGradient(0, treeTop, 0, treeTop + 90);
+  fade.addColorStop(0, 'rgba(27,28,54,1)');
+  fade.addColorStop(1, 'rgba(27,28,54,0)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, treeTop, CARD_W, 90);
+
+  const map = (x: number, y: number) => [(x - CROP_X) * CROP_K, treeTop + (y - CROP_Y) * CROP_K] as const;
+  // 후광 (나무를 가득 채운 모습)
+  const [cx, cy] = map(962, 480);
+  const aura = ctx.createRadialGradient(cx, cy, 20, cx, cy, 640);
+  aura.addColorStop(0, 'rgba(255,198,112,0.30)');
+  aura.addColorStop(0.45, 'rgba(255,186,96,0.10)');
+  aura.addColorStop(1, 'rgba(255,186,96,0)');
+  ctx.fillStyle = aura;
+  ctx.fillRect(0, treeTop - 200, CARD_W, TREE_IMG_H + 200);
+
+  // 불빛: LED와 같은 빛 모양을 한 장 만들어 찍는다
+  const S = 128;
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = S;
+  const sg = sprite.getContext('2d');
+  if (!sg) return;
+  const grad = sg.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0, '#FFF9E6');
+  grad.addColorStop(0.14, '#FFE6AA');
+  grad.addColorStop(0.32, 'rgba(255,204,120,0.55)');
+  grad.addColorStop(0.7, 'rgba(246,180,80,0)');
+  sg.fillStyle = grad;
+  sg.fillRect(0, 0, S, S);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const L of LIGHTS) {
+    const [x, y] = map(L.x, L.y);
+    if (x < -20 || x > CARD_W + 20) continue;
+    const size = (14 + L.k * 16) * CROP_K;
+    ctx.globalAlpha = L.o;
+    ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+  }
+  ctx.restore();
 }
 
 function drawSlogan(ctx: CanvasRenderingContext2D, d: CardImageInput, top: number): number {
@@ -179,54 +234,6 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-function drawTree(ctx: CanvasRenderingContext2D, cx: number, baseY: number, size: number) {
-  const g = treeGeometry();
-  const k = size / TREE_VIEW;
-  const left = cx - size / 2;
-  const top = baseY - size;
-  ctx.save();
-  ctx.translate(left, top);
-  ctx.scale(k, k);
-
-  // 나무 전체가 빛나는 모습 (기도가 가득 찬 나무)
-  const aura = ctx.createRadialGradient(500, 430, 20, 500, 430, 520);
-  aura.addColorStop(0, 'rgba(255,195,92,0.55)');
-  aura.addColorStop(0.6, 'rgba(255,154,60,0.16)');
-  aura.addColorStop(1, 'rgba(255,154,60,0)');
-  ctx.fillStyle = aura;
-  ctx.fillRect(-40, -60, 1080, 1000);
-
-  ctx.lineCap = 'round';
-  // 금빛 번짐
-  ctx.strokeStyle = 'rgba(255,181,71,0.55)';
-  ctx.filter = 'blur(8px)';
-  for (const p of g.paths) {
-    ctx.lineWidth = p.w + 10;
-    ctx.stroke(new Path2D(p.d));
-  }
-  ctx.filter = 'none';
-  // 가지
-  for (const p of g.paths) {
-    ctx.strokeStyle = p.branch < 0 ? '#2a1a12' : '#ffcf7a';
-    ctx.lineWidth = p.w;
-    ctx.stroke(new Path2D(p.d));
-  }
-  // 불빛
-  const { lights } = treeLights(300, 50, 300);
-  for (const l of lights) {
-    const rad = 13;
-    const lg = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, rad);
-    lg.addColorStop(0, '#fffbe8');
-    lg.addColorStop(0.45, '#ffd27a');
-    lg.addColorStop(1, 'rgba(255,157,46,0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath();
-    ctx.arc(l.x, l.y, rad, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 /** 기도카드 이미지를 그려 PNG Blob으로 */
 export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
   await ensureFonts();
@@ -236,30 +243,17 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas');
 
-  drawBackground(ctx);
-
-  // 아래: 풀밭 위 빛나는 나무 (먼저 그려 글 패널이 위에 오게)
-  const treeSize = 620;
-  drawTree(ctx, CARD_W / 2, CARD_H - 120, treeSize);
-  // 풀밭 실루엣
-  const r = rng(16);
-  ctx.fillStyle = '#07050c';
-  ctx.beginPath();
-  ctx.moveTo(0, CARD_H);
-  for (let x = 0; x <= CARD_W; x += 9) {
-    ctx.lineTo(x, CARD_H - 120 - r() * 34);
-    ctx.lineTo(x + 4, CARD_H - 104);
-  }
-  ctx.lineTo(CARD_W, CARD_H);
-  ctx.closePath();
-  ctx.fill();
-
+  const treeTop = CARD_H - TREE_IMG_H;
+  const img = await loadImage(TREE_CARD_IMAGE);
+  drawSky(ctx, treeTop);
+  // 아래: 빛나는 기도의 나무 (먼저 그려 글 패널이 위에 오게)
+  drawTree(ctx, img, treeTop);
   // 표어 (시계 자리 아래부터)
   let y = drawSlogan(ctx, d, CLOCK_ZONE);
 
   // 기도 패널: 표어 아래 ~ 나무 수관 위쪽 일부까지 (반투명)
   const panelTop = y + 28;
-  const panelBottomMax = CARD_H - 120 - treeSize * 0.68; // 나무 꼭대기와 살짝만 겹치게
+  const panelBottomMax = treeTop + (300 - CROP_Y) * CROP_K; // 나무 꼭대기와 살짝만 겹치게
   const panelX = PAD - 30;
   const panelW = CARD_W - panelX * 2;
   const innerW = panelW - 120;
@@ -284,9 +278,9 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
 
   ctx.save();
   roundRect(ctx, panelX, panelTop, panelW, panelH, 44);
-  ctx.fillStyle = 'rgba(20, 18, 60, 0.55)';
+  ctx.fillStyle = 'rgba(10, 8, 26, 0.58)'; // LED 기도 카드와 같은 어두운 반투명
   ctx.fill();
-  ctx.strokeStyle = 'rgba(200, 190, 255, 0.35)';
+  ctx.strokeStyle = 'rgba(255, 214, 140, 0.28)';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
@@ -297,9 +291,9 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
   ctx.fillStyle = YELLOW;
   ctx.fillText('나의 기도제목', CARD_W / 2, panelTop + 92);
   const lineG = ctx.createLinearGradient(panelX + 80, 0, panelX + panelW - 80, 0);
-  lineG.addColorStop(0, 'rgba(255,216,74,0)');
-  lineG.addColorStop(0.5, 'rgba(255,216,74,0.8)');
-  lineG.addColorStop(1, 'rgba(255,216,74,0)');
+  lineG.addColorStop(0, 'rgba(246,198,91,0)');
+  lineG.addColorStop(0.5, 'rgba(246,198,91,0.8)');
+  lineG.addColorStop(1, 'rgba(246,198,91,0)');
   ctx.fillStyle = lineG;
   ctx.fillRect(panelX + 80, panelTop + 124, panelW - 160, 3);
 
