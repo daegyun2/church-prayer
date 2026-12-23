@@ -2,9 +2,9 @@
 
 // LED·관리자 화면 전용 변경 신호 (폰은 사용 금지 — CLAUDE.md 2장)
 // 2026-12-22: Supabase Realtime 대신 realtime_signals 버전을 Supabase REST로 직접 폴링 (Vercel 미경유)
-//   - 행사 중(접수 중 또는 실시간·합심기도·마무리 모드) + 창이 보일 때: 1초
-//   - 행사 중이 아닐 때(접수 마감 + 접속 안내): 15초
-//   - 창이 안 보일 때: 10초, 다시 보이면 즉시 1회
+// 2026-12-23: 창이 보이면 행사 중이든 아니든 항상 1초 (접속 안내 → 실시간 소통 전환이 최대 15초 늦던 문제)
+//   - 창이 보일 때: 1초
+//   - 창이 안 보일 때: 5초, 다시 보이면 즉시 1회
 // 버전이 올라간 신호 id('prayers' | 'chats' | 'settings')마다 onSignal 호출
 
 import { useEffect, useRef, useState } from 'react';
@@ -12,24 +12,14 @@ import { PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SUPABASE_URL } from '@/lib/publicEnv';
 
 export type SignalId = 'prayers' | 'chats' | 'settings';
 
-const ACTIVE_MS = 1000;
-const IDLE_MS = 15_000;
-const HIDDEN_MS = 10_000;
+const VISIBLE_MS = 1000;
+const HIDDEN_MS = 5000;
 const TIMEOUT_MS = 5000;
 
-/** 행사 중인지: 접수 중이거나 LED가 접속 안내가 아닌 모드 */
-export function isEventActive(s: { prayer_open?: boolean; chat_open?: boolean; display_mode?: string } | null | undefined): boolean {
-  if (!s) return true;
-  return Boolean(s.prayer_open || s.chat_open || (s.display_mode && s.display_mode !== 'guide'));
-}
-
-export function useSignals(onSignal: (id: SignalId) => void, active: boolean) {
+export function useSignals(onSignal: (id: SignalId) => void) {
   const [connected, setConnected] = useState(true);
   const handlerRef = useRef(onSignal);
   handlerRef.current = onSignal;
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  const kickRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const versions = new Map<string, number>();
@@ -46,7 +36,7 @@ export function useSignals(onSignal: (id: SignalId) => void, active: boolean) {
       if (prev !== undefined && (id === 'prayers' || id === 'chats' || id === 'settings')) handlerRef.current(id);
     };
 
-    const delay = () => (document.hidden ? HIDDEN_MS : activeRef.current ? ACTIVE_MS : IDLE_MS);
+    const delay = () => (document.hidden ? HIDDEN_MS : VISIBLE_MS);
     const schedule = () => {
       if (cancelled) return;
       if (timer) clearTimeout(timer);
@@ -87,7 +77,6 @@ export function useSignals(onSignal: (id: SignalId) => void, active: boolean) {
       timer = null;
       void poll();
     };
-    kickRef.current = now;
 
     const onVisibility = () => {
       if (!document.hidden) now();
@@ -104,11 +93,6 @@ export function useSignals(onSignal: (id: SignalId) => void, active: boolean) {
       window.removeEventListener('online', now);
     };
   }, []);
-
-  // 행사 상태가 바뀌면(마감 → 접수 시작 등) 바로 새 주기로
-  useEffect(() => {
-    kickRef.current();
-  }, [active]);
 
   return { connected };
 }

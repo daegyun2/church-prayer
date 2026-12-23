@@ -14,7 +14,7 @@ import { Btn } from '@/components/admin/ui';
 import { LogoMark } from '@/components/member/icons';
 import { SESSION_EXPIRED_EVENT, adminFetch } from '@/lib/admin/api';
 import { throttle } from '@/lib/display/throttle';
-import { isEventActive, useSignals } from '@/lib/display/useSignals';
+import { useSignals } from '@/lib/display/useSignals';
 import type { AdminEvent, AdminStats } from '@/types/admin';
 import type { EventSettings } from '@/types/db';
 
@@ -84,8 +84,7 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
   );
   useEffect(() => () => Object.values(throttles).forEach((t) => t.cancel()), [throttles]);
   const { connected } = useSignals(
-    (id) => (id === 'settings' ? throttles.settings.call() : throttles.items.call()),
-    isEventActive(event?.settings)
+    (id) => (id === 'settings' ? throttles.settings.call() : throttles.items.call())
   );
 
   useEffect(() => {

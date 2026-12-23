@@ -17,7 +17,7 @@ import { Stage } from '@/components/display/Stage';
 import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
-import { isEventActive, useSignals } from '@/lib/display/useSignals';
+import { useSignals } from '@/lib/display/useSignals';
 import { useAmenCounts } from '@/lib/display/useAmenCounts';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
@@ -135,7 +135,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
     },
     [throttles]
   );
-  const { connected } = useSignals(onSignal, isEventActive(s));
+  const { connected } = useSignals(onSignal);
 
   // 카드의 '함께 기도합니다' 수 (5초마다, 바뀐 것만. 공감이 꺼져 있거나 카드 화면이 아니면 멈춤)
   const amens = useAmenCounts(state.event_id ?? null, s.amen_enabled !== false && (mode === 'live' || mode === 'prayer_full'));

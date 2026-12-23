@@ -24,7 +24,7 @@
 | 스택 | Next.js 15 App Router + React 19 + TypeScript + Tailwind 3 + Supabase(Postgres) + Vercel |
 | 요금제 | Supabase **Pro + Compute Micro(1GB)** (2026-12-22 전환: Free(Nano)는 1,000명 테스트 11분째 전체 응답 정지), Vercel **Hobby**. **코드는 플랜과 무관하게 동일해야 함** |
 | 성도 폰의 채팅 수신 | **Supabase REST 직접 폴링 (4초, 화면 숨김 시 중단)**. 폰은 Supabase Realtime에 **절대 연결하지 않는다** |
-| LED / 관리자 수신 | **`realtime_signals` 버전을 Supabase REST로 직접 폴링** (2026-12-22 변경, Realtime 사용 안 함). 행사 중(접수 중 또는 접속 안내가 아닌 모드)+창 보임 1초 / 행사 아님(접수 마감+접속 안내) 15초 / 창 숨김 10초, 다시 보이면 즉시 1회 |
+| LED / 관리자 수신 | **`realtime_signals` 버전을 Supabase REST로 직접 폴링** (2026-12-22 변경, Realtime 사용 안 함). **창이 보이면 행사 중이든 아니든 항상 1초 / 창 숨김 5초, 다시 보이면 즉시 1회** (2026-12-23 변경: 15초 대기 간격 없앰. 접속 안내 → 실시간 소통 전환이 최대 15초 늦던 문제. Pro+Micro에서 창 5개 × 1초는 폰 1,000대 대비 약 2%) |
 | 기도제목 송출 방식 기본값 | **관리자 승인 후 송출** (관리자 화면에서 자동 송출로 전환 가능) |
 | 채팅 송출 방식 기본값 | **자동 송출** + 금칙어 필터 (관리자 화면에서 승인 모드로 전환 가능) |
 | 승인 모드 송출 순서 | **승인한 순서** (`approved_seq`) |
@@ -76,10 +76,10 @@
   ├─ 채팅 피드 폴링(4초) ───► Supabase REST 직접: chat_feed (anon SELECT만 허용)
   └─ heartbeat(30초) ───────► Supabase RPC 직접: touch_participant (anon EXECUTE, SECURITY DEFINER)
 
-[LED /display]  ── 폴링(1초/15초): Supabase REST realtime_signals ◄── DB 트리거로 version 증가
+[LED /display]  ── 폴링(1초, 창 숨김 5초): Supabase REST realtime_signals ◄── DB 트리거로 version 증가
   └─ 신호 수신 시 /api/display/queue 조회, 송출 위치를 /api/display/cursor로 보고
 
-[관리자 /admin] ── 폴링(1초/15초): Supabase REST realtime_signals
+[관리자 /admin] ── 폴링(1초, 창 숨김 5초): Supabase REST realtime_signals
   └─ /api/admin/* (조회·승인·숨김·삭제·차단·설정·엑셀)
 ```
 
