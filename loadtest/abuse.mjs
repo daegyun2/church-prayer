@@ -100,12 +100,12 @@ async function test5() {
 
   // 5-3 입력값 (기기마다 따로 → 10초 속도 제한 회피)
   const cases = [
-    { n: 3003, label: '501자', content: 'ㄱ'.repeat(501), expect: 'invalid_length' },
-    { n: 3004, label: '500자', content: 'ㄴ'.repeat(500), expect: 'ok' },
+    { n: 3003, label: '101자', content: 'ㄱ'.repeat(101), expect: 'invalid_length' },
+    { n: 3004, label: '100자', content: 'ㄴ'.repeat(100), expect: 'ok' },
     { n: 3005, label: '빈 글', content: '', expect: 'invalid_length' },
     { n: 3006, label: '공백·줄바꿈만', content: '   \n\n  ', expect: 'invalid_length' },
-    { n: 3007, label: '이모지 500개', content: '🙏'.repeat(500), expect: 'ok' },
-    { n: 3008, label: '이모지 501개', content: '🙏'.repeat(501), expect: 'invalid_length' },
+    { n: 3007, label: '이모지 100개', content: '🙏'.repeat(100), expect: 'ok' },
+    { n: 3008, label: '이모지 101개', content: '🙏'.repeat(101), expect: 'invalid_length' },
     { n: 3009, label: '<script>', content: '<script>alert("x")</script><img src=x onerror=alert(1)> 기도', expect: 'ok', name: '<b>굵게</b>' },
     { n: 3010, label: '수식 =SUM()', content: '=SUM(1,2)', expect: 'ok' },
     { n: 3011, label: '수식 +/-/@', content: '+1+2 -3 @SUM(A1)', expect: 'ok' },

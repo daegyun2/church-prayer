@@ -30,7 +30,7 @@
 //   EDIT_RATE          보낸 사람 중 고치는 비율 (기본 0.2)
 //   RESEND_RATE        보낸 사람 중 한 번 더 보내 보는 비율 (기본 0.1, 409 already_sent가 정상)
 //   WALL               '함께 기도하기' 탭을 여는 사람 비율 (기본 0.5). 0이면 끔
-//   AMENS              탭을 연 사람이 누르는 '함께 기도합니다' 최대 수 (기본 6)
+//   AMENS              탭을 연 사람이 누르는 '함께 기도합니다' 최대 수 (기본 0: 2026-12-24 폰에서 공감 버튼을 뺌. 서버만 보려면 6 등)
 //
 // 2026-12-23 추가 요청 (실제 폰과 같은 경로·주기)
 //   함께 기도하기  : 탭을 연 동안 채팅 폴링 대신 GET /rpc/get_prayer_wall 10초 (처음 1번은 prayer_cards 최근 40장)
@@ -59,7 +59,15 @@ const PRAYER_RATE = rate(__ENV.PRAYER_RATE, 0.9);
 const EDIT_RATE = rate(__ENV.EDIT_RATE, 0.2);
 const RESEND_RATE = rate(__ENV.RESEND_RATE, 0.1);
 const WALL = Math.min(1, Math.max(0, Number(__ENV.WALL ?? 0.5)));
-const AMENS = Math.max(0, Number(__ENV.AMENS ?? 6));
+const AMENS = Math.max(0, Number(__ENV.AMENS ?? 0));
+
+// 기도 글 (2026-12-24: 100자 제한) — 짧은 글부터 100자 꽉 찬 글까지 섞는다
+const PRAYER_BASE = '가족의 건강과 새해의 평안을 위해 기도합니다. 아이들이 믿음 안에서 자라고, 부모님이 강건하시며, 일터에서 지혜와 감사가 넘치게 해 주세요. 교회와 이웃을 섬기는 한 해 되게 해 주세요. 아멘.';
+function prayerText() {
+  const head = `부하 테스트 VU ${__VU}.\n`;
+  const want = [20, 45, 70, 100][Math.floor(Math.random() * 4)];
+  return [...(head + PRAYER_BASE)].slice(0, want).join('');
+}
 
 if (!BASE_URL || !SUPABASE_URL || !ANON) {
   throw new Error('BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY 환경 변수가 필요합니다 (loadtest/README.md 참고)');
@@ -485,7 +493,7 @@ export default function () {
         {
           participantId: id,
           name,
-          content: `부하 테스트 기도제목입니다. VU ${__VU}.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
+          content: prayerText(),
           namePublic: Math.random() < 0.8,
           contentPublic: Math.random() < 0.9,
           clientRequestId: uuidv4(),

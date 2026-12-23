@@ -11,11 +11,12 @@
 import { tabTitle } from '@/lib/eventText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatRise } from '@/components/display/ChatRise';
-import { ClosingOverlay, GuideOverlay, LiveOverlay, treePreview } from '@/components/display/DisplayScreens';
+import { ClosingOverlay, GuideOverlay, LiveOverlay, glowPreview, treePreview } from '@/components/display/DisplayScreens';
+import { glowProgress } from '@/components/display/TreeGlow';
 import { PrayerGrid } from '@/components/display/PrayerGrid';
 import { Stage } from '@/components/display/Stage';
 import { TreeScene } from '@/components/display/TreeScene';
-import { TREE_SHIFT_FULL, TREE_SHIFT_LIVE } from '@/lib/display/treeLights';
+import { TREE_DROP_CLOSING, TREE_SHIFT_FULL, TREE_SHIFT_LIVE } from '@/lib/display/treeLights';
 import { ChatTail } from '@/lib/display/chatTail';
 import { FeedEntry, QueueFeeder } from '@/lib/display/feeder';
 import { throttle } from '@/lib/display/throttle';
@@ -159,7 +160,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(
-            resumeChanged ? { kind, cursor, resume, ...(perPage.current ? { perPage: perPage.current } : {}) } : { kind, cursor }
+            resumeChanged ? { kind, cursor, resume } : { kind, cursor }
           ),
         })
           .then((res) => {
@@ -171,13 +172,6 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
       });
     }, CURSOR_FLUSH_MS);
     return () => clearInterval(t);
-  }, []);
-  // 최근 화면 10개의 카드 장수 평균 (긴 기도가 많으면 2장, 짧으면 4장)
-  const pageSizes = useRef<number[]>([]);
-  const perPage = useRef<number | null>(null);
-  const onPrayerPage = useCallback((n: number) => {
-    pageSizes.current = [...pageSizes.current, n].slice(-10);
-    perPage.current = Math.round((pageSizes.current.reduce((a, b) => a + b, 0) / pageSizes.current.length) * 100) / 100;
   }, []);
   const onPrayerExit = useCallback((e: FeedEntry) => {
     prayerResume.current = e.seq;
@@ -196,15 +190,20 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const chatShown = mode === 'live' && s.chat_visible;
   const lit = treePreview() ?? state.counts.lit ?? state.counts.approved;
   const shift = mode === 'live' ? TREE_SHIFT_LIVE : full ? TREE_SHIFT_FULL : 0;
+  // 마무리: 나무를 아래로 내려 언덕이 화면 맨 아래에 닿게 (위 문장과 나무 꼭대기 사이를 넉넉히)
+  const drop = mode === 'closing' ? TREE_DROP_CLOSING : 0;
+  // 줄기·가지 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수)
+  const fullAt = s.tree_full_at || 500;
+  const glow = glowProgress(glowPreview() ?? state.counts.displayed ?? 0, s.tree_glow_start ?? 30, fullAt);
 
   return (
     <>
       <Stage>
-        <TreeScene shift={shift} lit={lit} fullAt={s.tree_full_at || 500} showLights={mode !== 'guide'} dimLeft={cardsActive} />
+        <TreeScene shift={shift} drop={drop} glow={glow} lit={lit} fullAt={fullAt} showLights={mode !== 'guide'} dimLeft={cardsActive} />
 
         {cardsActive && (
           <>
-            <LiveOverlay state={state} lit={lit} full={full} wallOpen={s.amen_enabled !== false && s.prayer_open} />
+            <LiveOverlay state={state} lit={lit} full={full} />
             <div className="absolute" style={{ left: GRID_X, top: GRID_Y }}>
               <PrayerGrid
                 feeder={prayerFeeder}
@@ -214,7 +213,6 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 height={GRID_H}
                 onShown={onPrayerShown}
                 onExit={onPrayerExit}
-                onPage={onPrayerPage}
                 seqsRef={prayerOnScreen}
                 emptyText="기도제목을 기다리고 있습니다"
               />

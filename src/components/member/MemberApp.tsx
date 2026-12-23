@@ -8,7 +8,7 @@ import { PrayerComposer } from '@/components/member/PrayerComposer';
 import { PrayerCardSheet } from '@/components/member/PrayerCardSheet';
 import { PrayerWall } from '@/components/member/PrayerWall';
 import type { MyPrayer } from '@/lib/member/myPrayers';
-import { messageForCode } from '@/lib/member/messages';
+import { PRAYER_MAX_LEN, messageForCode } from '@/lib/member/messages';
 import { onOutboxResult, resumeAfterConsent, useOutbox } from '@/lib/member/outbox';
 import { STORAGE_KEYS, charCount, getOrCreateDeviceId, readStorage, writeStorage } from '@/lib/member/storage';
 import { useEventInfo } from '@/lib/member/useEventInfo';
@@ -130,7 +130,7 @@ export function MemberApp() {
         deviceId={deviceId}
         name={name}
         open={info?.prayer_open ?? false}
-        maxLen={info?.prayer_max_len ?? 500}
+        maxLen={Math.min(info?.prayer_max_len ?? PRAYER_MAX_LEN, PRAYER_MAX_LEN)}
         onNeedConsent={needConsent}
         onToast={setToast}
         onSaveImage={setCardPrayer}

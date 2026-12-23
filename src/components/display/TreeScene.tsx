@@ -8,7 +8,8 @@
 //   · 불빛이 많을수록 나무 뒤 후광이 밝아진다 (fullAt에서 최대)
 
 import { memo, useEffect, useRef } from 'react';
-import { LIGHTS, SKY_FILL, STARS, TREE_H, TREE_IMAGE, TREE_W, TRUNK_BASE } from '@/lib/display/treeLights';
+import { TreeGlow } from '@/components/display/TreeGlow';
+import { LIGHTS, SKY_FILL, SKY_TOP, STARS, TREE_H, TREE_IMAGE, TREE_W, TRUNK_BASE } from '@/lib/display/treeLights';
 
 // 캔버스는 불빛이 있는 수관 범위만 (전체 화면 캔버스를 매 프레임 올리는 비용을 줄임)
 const PAD = 40;
@@ -79,8 +80,20 @@ function bezier(p0: number, p1: number, p2: number, p3: number, t: number) {
   return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
 }
 
+const LEFT_MASK = {
+  WebkitMaskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
+  maskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
+} as const;
+// 마무리: 그림을 가운데에 두고 아래로 내리므로 왼쪽 가장자리는 화면 밖, 위 가장자리만 하늘색으로 부드럽게 잇는다
+const CLOSING_MASK = {
+  WebkitMaskImage: 'linear-gradient(180deg, transparent 0px, #000 60px)',
+  maskImage: 'linear-gradient(180deg, transparent 0px, #000 60px)',
+} as const;
+
 function TreeSceneImpl({
   shift,
+  drop = 0,
+  glow = 0,
   lit,
   fullAt,
   showLights,
@@ -88,6 +101,10 @@ function TreeSceneImpl({
 }: {
   /** 나무 그림을 오른쪽으로 옮기는 거리(px). 0 = 가운데 */
   shift: number;
+  /** 나무 그림을 아래로 내리는 거리(px). 마무리 화면에서 언덕이 화면 맨 아래에 닿게 */
+  drop?: number;
+  /** 줄기·가지 빛 진행률 0~1 (송출된 기도 수 기준, TreeGlow) */
+  glow?: number;
   /** 켜진 불빛 수 (접수된 기도 수) */
   lit: number;
   /** 이 수에서 후광이 가장 밝음 */
@@ -214,8 +231,11 @@ function TreeSceneImpl({
 
   const f = Math.min(1, Math.max(0, lit) / Math.max(1, fullAt));
   return (
-    <div className="absolute inset-0" style={{ background: SKY_FILL }} aria-hidden="true">
-      <div className="led-tree-layer absolute left-0 top-0" style={{ width: TREE_W, height: TREE_H, transform: `translateX(${shift}px)` }}>
+    <div className="absolute inset-0 overflow-hidden" style={{ background: SKY_TOP }} aria-hidden="true">
+      <div className="led-tree-layer absolute left-0 top-0" style={{ width: TREE_W, height: TREE_H, transform: `translate(${shift}px, ${drop}px)` }}>
+        {/* 그림 왼쪽(오른쪽으로 옮길 때 드러나는 곳)과 위(아래로 내릴 때 드러나는 곳)를 그림과 같은 하늘색으로 잇는다. 그림과 함께 움직임 */}
+        <div className="absolute" style={{ left: -1400, top: 0, width: 1680, height: TREE_H, background: SKY_FILL }} />
+        <div className="absolute" style={{ left: -1400, top: -700, width: TREE_W + 2800, height: 760, background: `linear-gradient(180deg, #0A0C1C 0%, ${SKY_TOP} 92%)` }} />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={TREE_IMAGE}
@@ -226,8 +246,8 @@ function TreeSceneImpl({
           style={{
             width: TREE_W,
             height: TREE_H,
-            WebkitMaskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
-            maskImage: 'linear-gradient(90deg, transparent 0px, #000 280px)',
+            // 마스크는 그리기 비용이 커서 필요한 화면에서만: 왼쪽 가장자리(옮길 때), 위 가장자리(마무리에서 내릴 때)
+            ...(drop > 0 ? CLOSING_MASK : LEFT_MASK),
           }}
         />
         {STARS.map((st, i) => (
@@ -250,6 +270,8 @@ function TreeSceneImpl({
             transition: 'opacity 2s ease',
           }}
         />
+        {/* 빛이 없을 때는 캔버스 자체를 두지 않는다 (방송 PC 부담) */}
+        {glow > 0 && <TreeGlow progress={glow} visible={showLights} />}
         <canvas
           ref={canvasRef}
           width={Math.round(BOX.w * RES)}

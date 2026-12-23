@@ -12,12 +12,21 @@ import type { DisplayState } from '@/types/display';
 export const GOLD = '#F2C76B';
 const TITLE_GOLD = '#F6C65B';
 
-/** 나무 미리보기: /display?tree=240 (리허설·확인용. 실제 불빛 수 대신 이 숫자로 켠다) */
-export function treePreview(): number | null {
+function previewParam(name: string): number | null {
   if (typeof window === 'undefined') return null;
-  const v = new URLSearchParams(window.location.search).get('tree');
+  const v = new URLSearchParams(window.location.search).get(name);
   const n = v === null ? NaN : Number(v);
   return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+/** 나무 미리보기: /display?tree=240 (리허설·확인용. 실제 불빛 수 대신 이 숫자로 켠다) */
+export function treePreview(): number | null {
+  return previewParam('tree');
+}
+
+/** 줄기·가지 빛 미리보기: /display?glow=150 (실제 송출 수 대신 이 숫자로) */
+export function glowPreview(): number | null {
+  return previewParam('glow');
 }
 
 export function useJoinUrl() {
@@ -50,7 +59,7 @@ function Slogan({ state }: { state: DisplayState }) {
   const hi = (s.slogan_highlight ?? '').trim();
   const idx = hi ? slogan.indexOf(hi) : -1;
   return (
-    <p className="m-0 text-[44px] font-bold text-white">
+    <p className="m-0 whitespace-nowrap text-[64px] font-bold leading-[1.15] text-white">
       {idx >= 0 ? (
         <>
           {slogan.slice(0, idx)}
@@ -60,7 +69,7 @@ function Slogan({ state }: { state: DisplayState }) {
       ) : (
         slogan
       )}
-      {s.slogan_verse && <span className="ml-3 text-[26px] font-medium text-[#D8D0EE]">{s.slogan_verse}</span>}
+      {s.slogan_verse && <span className="ml-4 text-[38px] font-medium text-[#D8D0EE]">{s.slogan_verse}</span>}
     </p>
   );
 }
@@ -75,25 +84,19 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
         <GlowTitle text={eventTitle(state)} size={96} />
       </div>
 
-      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 820 }}>
-        {state.settings.slogan_label && <p className="m-0 text-[20px] font-medium tracking-[0.08em] text-[#C8BFE4]">{state.settings.slogan_label}</p>}
+      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 790 }}>
+        {state.settings.slogan_label && <p className="m-0 text-[26px] font-medium tracking-[0.08em] text-[#C8BFE4]">{state.settings.slogan_label}</p>}
         {state.slogan && <Slogan state={state} />}
         <p className="m-0 mt-2 text-[28px] font-bold text-[#E6DFF5]">{churchName(state)}</p>
       </div>
 
-      <div className="absolute flex items-center gap-7" style={{ right: 80, top: 780 }}>
-        <div className="flex flex-col items-end gap-[10px] text-right">
-          <p className="m-0 text-[34px] font-bold leading-[1.3] text-white">
-            휴대폰 카메라로
-            <br />
-            QR을 비춰 주세요
-          </p>
-          <p className="m-0 text-[22px] leading-[1.4] text-[#D8D0EE]">
-            기도제목과 응원을
-            <br />
-            함께 나눌 수 있어요
-          </p>
-        </div>
+      {/* QR 상자가 나무 그림 오른쪽 아래의 생성 도구 표시(✦, 무대 약 x 1806~1874, y 966~1034)를 가린다 */}
+      <div className="absolute flex items-center gap-6" style={{ right: 28, bottom: 26 }}>
+        <p className="m-0 text-right text-[30px] font-bold leading-[1.3] text-white">
+          휴대폰 카메라로
+          <br />
+          QR을 비춰 주세요
+        </p>
         <div className="rounded-[20px] bg-white p-[14px]" style={{ boxShadow: '0 0 36px rgba(255,200,120,0.4)' }}>
           {url && <QrSvg text={url} size={232} bg="#ffffff" fg="#0B0A18" quiet={1} />}
         </div>
@@ -102,8 +105,8 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
   );
 }
 
-/** 실시간·합심기도 위쪽: 왼쪽 큰 숫자, 오른쪽 QR. 아래 한 줄 안내 */
-export function LiveOverlay({ state, lit, full, wallOpen }: { state: DisplayState; lit: number; full: boolean; wallOpen: boolean }) {
+/** 실시간·합심기도: 왼쪽 위 큰 숫자, 오른쪽 아래(언덕 위) QR — 설명 문구 없음 (2026-12-24 목사님 피드백) */
+export function LiveOverlay({ state, lit, full }: { state: DisplayState; lit: number; full: boolean }) {
   const url = useJoinUrl();
   const fullAt = state.settings.tree_full_at || 500;
   return (
@@ -118,22 +121,9 @@ export function LiveOverlay({ state, lit, full, wallOpen }: { state: DisplayStat
         </p>
       </div>
 
-      <div className="absolute flex items-center gap-[22px]" style={{ right: 56, top: 44 }}>
-        <p className="m-0 text-right text-[28px] font-bold leading-[1.3] text-white">
-          QR을 찍고
-          <br />
-          기도를 올려 주세요
-        </p>
-        <div className="rounded-2xl bg-white p-3" style={{ boxShadow: '0 0 28px rgba(255,200,120,0.35)' }}>
-          {url && <QrSvg text={url} size={144} bg="#ffffff" fg="#0B0A18" quiet={1} />}
-        </div>
+      <div className="absolute rounded-2xl bg-white p-3" style={{ right: 40, bottom: 36, boxShadow: '0 0 28px rgba(255,200,120,0.35)' }}>
+        {url && <QrSvg text={url} size={160} bg="#ffffff" fg="#0B0A18" quiet={1} />}
       </div>
-
-      {wallOpen && (
-        <p className="absolute m-0 text-[26px] font-medium text-[#CFC6E8]" style={{ left: 56, top: 962 }}>
-          모든 기도는 휴대폰의 &lsquo;함께 기도해요&rsquo;에서 볼 수 있어요
-        </p>
-      )}
     </div>
   );
 }
@@ -155,10 +145,6 @@ export function ClosingOverlay({ state, lit }: { state: DisplayState; lit: numbe
         {state.closing_message && <p className="prewrap m-0 mt-1 text-center text-[34px] font-medium leading-snug text-[#EAE4F7]">{state.closing_message}</p>}
       </div>
 
-      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 900 }}>
-        <p className="m-0 font-serif text-[40px] font-bold text-white">{eventTitle(state)}</p>
-        <p className="m-0 text-[28px] font-bold text-[#E6DFF5]">{churchName(state)}</p>
-      </div>
       <div className="absolute flex gap-12 text-right" style={{ right: 80, top: 912 }}>
         <Stat label="함께한 성도" value={c.participants} unit="명" />
         <Stat label="응원 댓글" value={c.chats} unit="개" />

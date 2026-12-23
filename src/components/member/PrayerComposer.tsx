@@ -9,7 +9,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { CheckCircleIcon, ClockIcon, DownloadIcon, PencilIcon } from '@/components/member/icons';
 import { MyPrayer, addMyPrayer, currentMyPrayer, forgetMissingPrayers, replaceWithServerPrayer, updateMyPrayer, useMyPrayers } from '@/lib/member/myPrayers';
-import { messageForCode } from '@/lib/member/messages';
+import { messageForCode, prayerTooLong } from '@/lib/member/messages';
 import { onOutboxResult, submitViaOutbox } from '@/lib/member/outbox';
 import type { MyPrayerStatus, MyPrayersResult } from '@/lib/member/rest';
 import { STORAGE_KEYS, charCount, newUuid, readStorage, writeStorage } from '@/lib/member/storage';
@@ -40,8 +40,11 @@ function saveDraft(text: string) {
   writeStorage(STORAGE_KEYS.prayerDraft, text ? text : null);
 }
 
-/** 내 순서 예상: (앞 N개 + 내 것) ÷ 한 화면 실제 장수 × 넘김 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
-export function waitText(ahead: number, perPage: number, pageSec: number): string {
+/** 한 화면 카드 수 (2026-12-24: LED는 언제나 4장씩 넘김) */
+const CARDS_PER_PAGE = 4;
+
+/** 내 순서 예상: ⌈(앞 N개 + 내 것) ÷ 4장⌉ × 넘김 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
+export function waitText(ahead: number, pageSec: number, perPage: number = CARDS_PER_PAGE): string {
   if (ahead <= 0) return '곧 화면에 나와요';
   const pages = Math.ceil((ahead + 1) / Math.max(1, perPage));
   const min = Math.ceil((pages * pageSec * 1.2) / 60);
@@ -62,7 +65,7 @@ function statusLine(p: MyPrayer, st: MyPrayerStatus | undefined, r: MyPrayersRes
       return { title: '승인 대기', desc: '담당자가 확인한 뒤 본당 화면에 나와요.' };
     case 'waiting':
       return r.playing
-        ? { title: '화면에 나올 차례를 기다려요', desc: waitText(st.ahead ?? 0, r.per_page ?? 2.5, r.page_sec) }
+        ? { title: '화면에 나올 차례를 기다려요', desc: waitText(st.ahead ?? 0, r.page_sec) }
         : { title: '화면에 나올 차례를 기다려요', desc: `앞에 ${(st.ahead ?? 0).toLocaleString('ko-KR')}개 · 본당 화면이 잠시 쉬고 있어요` };
     case 'displayed':
       return { title: '화면에 나왔어요 🙏', desc: r.repeat ? '다시 돌아올 때 또 나와요.' : '', done: true };
@@ -205,7 +208,7 @@ function PrayerComposerImpl({
       sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       if (outcome.code === 'no_consent') onNeedConsent();
-      setError(messageForCode(outcome.code, outcome));
+      setError(outcome.code === 'invalid_length' ? prayerTooLong(maxLen) : messageForCode(outcome.code, outcome));
     }
     sendingRef.current = false;
     setSending(false);
@@ -230,7 +233,7 @@ function PrayerComposerImpl({
       } else {
         if (data.code === 'no_consent') onNeedConsent();
         if (data.code === 'not_editable') stopEditing();
-        setError(messageForCode(data.code ?? 'server_error', data));
+        setError(data.code === 'invalid_length' ? prayerTooLong(maxLen) : messageForCode(data.code ?? 'server_error', data));
         if (data.code === 'not_editable') onToast(messageForCode('not_editable'));
       }
     } catch {
@@ -274,11 +277,14 @@ function PrayerComposerImpl({
             value={text}
             onChange={(e) => changeText(e.target.value)}
             onBlur={(e) => saveDraft(e.target.value)}
-            rows={7}
+            rows={5}
             placeholder={PLACEHOLDER}
             className="mt-item block w-full resize-y rounded-ui border border-field-line bg-white p-4 text-input leading-relaxed text-ink placeholder:text-placeholder"
           />
-          <div className="mt-2 flex items-start justify-end gap-3">
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <p className={`text-sub-lg ${over ? 'font-bold text-danger' : 'text-ink-sub'}`} aria-live="polite">
+              {over ? `${prayerTooLong(maxLen)} 조금 줄여 주세요.` : `${maxLen}자까지 쓸 수 있어요`}
+            </p>
             <span className={`shrink-0 text-sub ${over ? 'font-bold text-danger' : 'text-ink-sub'}`}>
               {count}/{maxLen}
             </span>

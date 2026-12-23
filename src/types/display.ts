@@ -19,7 +19,8 @@ export interface DisplaySettings {
   church_tagline: string; // 예: 예수님의 생명이 약동하는
   prayer_page_sec: number; // 기도 카드 한 화면(4장) 보여 주는 시간
   tree_branch_every?: number; // 2026-12-24부터 쓰지 않음 (나무 그림 개편)
-  tree_full_at: number; // 이 수에 이르면 후광 최대 + '나무를 가득 채웠습니다' (기본 500)
+  tree_full_at: number; // 이 수에 이르면 후광 최대 + '나무를 가득 채웠습니다' (기본 500). 줄기 빛은 송출 수가 이 수에 이르면 나무 전체
+  tree_glow_start?: number; // 줄기·가지 빛이 밑동에서 켜지기 시작하는 송출 수 (기본 30, 2026-12-24)
   amen_enabled?: boolean; // '함께 기도합니다' 켜짐
 }
 
@@ -35,7 +36,7 @@ export interface DisplayState {
   prayer_cursor: number;
   prayer_resume: number | null; // 화면 위로 지나간 마지막 기도 (새로고침 시 여기부터 다시)
   chat_cursor: number;
-  counts: { participants: number; prayers: number; approved: number; lit?: number; chats: number };
+  counts: { participants: number; prayers: number; approved: number; lit?: number; displayed?: number; chats: number };
 }
 
 export interface QueueItem {

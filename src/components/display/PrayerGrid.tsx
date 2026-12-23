@@ -1,8 +1,9 @@
 'use client';
 
 // 기도 카드 2×2 (2026-12-24, 기준 docs/design/led-live-reference.html 왼쪽)
-// - 카드 최대 4장을 한 화면으로, pageSec초마다 다음 화면. 승인 순서대로 전부 (QueueFeeder: 이어서 송출·반복 규칙 그대로)
-// - 카드 한 칸에 안 들어가는 긴 글(대략 4줄 넘음)은 그 카드만 글자를 줄이고, 그래도 넘치면 그 카드 혼자 한 화면(큰 카드)
+// - 카드 4장을 한 화면으로, pageSec초마다 다음 화면. 승인 순서대로 전부 (QueueFeeder: 이어서 송출·반복 규칙 그대로)
+// - 2026-12-24 목사님 피드백: 카드 4칸은 언제나 같은 크기. 긴 글은 카드를 키우지 않고 글자만 줄인다(40px → 최소 26px).
+//   '혼자 한 화면' 규칙은 없앰 → 언제나 4장씩 넘김 (기도는 100자 제한이라 26px이면 한 칸에 다 들어감)
 // - 화면에 올린 순간 송출 완료(onShown), 다음 화면으로 넘어가며 지나간 마지막 항목을 이어서 송출 위치(onExit)로 보고
 
 import { MutableRefObject, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -16,9 +17,7 @@ const NAME_PX = 30;
 const NAME_H = Math.ceil(NAME_PX * 1.3);
 const LINE = 1.34;
 const BASE_PX = 40;
-const MIN_HALF_PX = 30; // 칸 카드에서 이보다 작아져야 하면 혼자 한 화면
-const SOLO_MAX_PX = 48;
-const MIN_SOLO_PX = 20;
+const MIN_PX = 26;
 
 interface Card {
   e: FeedEntry;
@@ -26,7 +25,6 @@ interface Card {
 }
 interface Page {
   id: number;
-  solo: boolean;
   cards: Card[];
 }
 
@@ -38,7 +36,6 @@ function PrayerGridImpl({
   height,
   onShown,
   onExit,
-  onPage,
   seqsRef,
   emptyText,
 }: {
@@ -49,8 +46,6 @@ function PrayerGridImpl({
   height: number;
   onShown: (e: FeedEntry) => void;
   onExit: (e: FeedEntry) => void;
-  /** 새 화면에 올린 카드 장수 (성도 폰 '내 순서' 예상 시간용) */
-  onPage?: (n: number) => void;
   seqsRef: MutableRefObject<number[]>;
   emptyText: string;
 }) {
@@ -63,11 +58,10 @@ function PrayerGridImpl({
   const cellH = (height - GAP) / 2;
   // 테두리 1px×2 + 줄 높이 반올림 여유 4px를 빼서 잰다 (재는 상자가 실제보다 넓으면 마지막 줄이 잘림)
   const textBox = (w: number, h: number) => ({ w: w - PAD_X * 2 - 2 - 4, h: h - PAD_Y * 2 - 2 - NAME_H - INNER_GAP - 4 });
-  const half = textBox(cellW, cellH);
-  const solo = textBox(width, height);
+  const cell = textBox(cellW, cellH);
 
-  const propsRef = useRef({ playing, pageSec, onShown, onExit, onPage, half, solo });
-  propsRef.current = { playing, pageSec, onShown, onExit, onPage, half, solo };
+  const propsRef = useRef({ playing, pageSec, onShown, onExit, cell });
+  propsRef.current = { playing, pageSec, onShown, onExit, cell };
 
   useLayoutEffect(() => {
     pageRef.current = page;
@@ -96,27 +90,11 @@ function PrayerGridImpl({
       cands.push(e);
     }
     if (!cands.length) return false; // 새로 보여 줄 것이 없으면 지금 화면 유지
-    let next: Page;
-    const cards: Card[] = [];
-    for (const e of cands) {
-      const f = fit(e.content, p.half, BASE_PX, MIN_HALF_PX);
-      if (f === null) break;
-      cards.push({ e, font: f });
-    }
-    if (cards.length === 0) {
-      // 첫 카드부터 칸에 안 들어가는 긴 글 → 혼자 한 화면 (그래도 넘치면 더 줄임, 자르지 않음)
-      const e = cands[0];
-      const f = fit(e.content, p.solo, SOLO_MAX_PX, MIN_SOLO_PX) ?? MIN_SOLO_PX;
-      next = { id: 0, solo: true, cards: [{ e, font: f }] };
-    } else {
-      next = { id: 0, solo: false, cards };
-    }
-    feeder.pushFront(cands.slice(next.cards.length));
+    // 4장 모두 같은 크기 칸에. 넘치면 글자만 줄임 (26px에서도 넘치면 26px 그대로, 칸 밖은 가림)
+    const next: Page = { id: 0, cards: cands.map((e) => ({ e, font: fit(e.content, p.cell, BASE_PX, MIN_PX) ?? MIN_PX })) };
     const prev = pageRef.current;
     if (prev && prev.cards.length) p.onExit(prev.cards[prev.cards.length - 1].e);
     for (const c of next.cards) if (!c.e.repeat) p.onShown(c.e);
-    // 후보가 꽉 찼을 때만(대기열이 밀려 있을 때) 한 화면 장수로 센다
-    if (cands.length === 4) p.onPage?.(next.cards.length);
     shownAt.current = performance.now();
     next.id = (prev?.id ?? 0) + 1;
     setPage(next);
@@ -160,11 +138,7 @@ function PrayerGridImpl({
         <div
           key={page.id}
           className="led-fade-in grid"
-          style={
-            page.solo
-              ? { gridTemplateColumns: '1fr', gridTemplateRows: `${height}px` }
-              : { gridTemplateColumns: `repeat(2, ${cellW}px)`, gridTemplateRows: `repeat(2, ${cellH}px)`, gap: GAP }
-          }
+          style={{ gridTemplateColumns: `repeat(2, ${cellW}px)`, gridTemplateRows: `repeat(2, ${cellH}px)`, gap: GAP }}
         >
           {page.cards.map((c) => (
             <PrayerCard key={c.e.seq} card={c} />

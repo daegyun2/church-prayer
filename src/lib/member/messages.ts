@@ -1,5 +1,14 @@
 // 서버 결과 코드 → 성도에게 보여 줄 문구 (docs/COPY.md)
 // 원칙: 기술 용어 없이, 무슨 일인지 + 지금 무엇을 하면 되는지만. 짧고 따뜻한 존댓말
+
+/** 기도 글자 수 상한 (2026-12-24 목사님 피드백: 500 → 100자. 서버 submit_prayer·edit_prayer도 100자) */
+export const PRAYER_MAX_LEN = 100;
+
+/** 기도가 너무 길 때 (폰 안내·서버 거절 모두 같은 말) */
+export function prayerTooLong(maxLen: number = PRAYER_MAX_LEN): string {
+  return `기도는 ${maxLen}자까지 쓸 수 있어요.`;
+}
+
 export function messageForCode(code: string, extra?: { retryAfter?: number; maxLen?: number }): string {
   switch (code) {
     case 'closed':

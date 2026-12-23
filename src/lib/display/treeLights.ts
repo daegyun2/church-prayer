@@ -12,6 +12,8 @@ export const TREE_H = 1080;
 /** 실시간·합심기도 화면에서 나무 그림을 오른쪽으로 옮기는 거리 */
 export const TREE_SHIFT_LIVE = 480;
 export const TREE_SHIFT_FULL = 640;
+/** 마무리 화면에서 나무 그림을 아래로 내리는 거리 (언덕이 화면 맨 아래에 닿고, 위 문장과 나무 꼭대기 사이가 넉넉하게) */
+export const TREE_DROP_CLOSING = 110;
 
 /** 새 불빛이 떠오르는 자리 (나무 밑동, 그림 기준 좌표 → 무대 px) */
 export const TRUNK_BASE = { x: 0.503 * TREE_W, y: 0.8 * TREE_H };
@@ -55,6 +57,9 @@ export const LIGHTS_VISIBLE_IN_LIVE = raw.visibleInLive;
  */
 export const SKY_FILL =
   'linear-gradient(180deg, rgb(21,22,42) 0%, rgb(16,17,35) 3%, rgb(16,17,37) 10%, rgb(19,22,41) 16%, rgb(21,23,43) 22.5%, rgb(24,23,44) 27.5%, rgb(24,26,47) 32.5%, rgb(29,30,51) 37.5%, rgb(30,31,53) 40%, rgb(40,37,64) 42.5%, rgb(46,42,67) 47.5%, rgb(52,47,70) 52.5%, rgb(58,50,73) 57.5%, rgb(68,58,75) 62.5%, rgb(78,65,80) 67.5%, rgb(87,71,82) 72.5%, rgb(96,76,85) 77.5%, rgb(90,72,82) 79%, rgb(41,37,48) 80%, rgb(20,20,33) 82.5%, rgb(18,18,30) 87.5%, rgb(9,11,22) 92.5%, rgb(8,10,22) 97.5%, rgb(14,14,24) 100%)';
+
+/** 그림 맨 윗줄 색 (마무리 화면에서 나무를 아래로 내릴 때 위쪽 하늘을 이 색으로 잇는다) */
+export const SKY_TOP = 'rgb(17,20,40)';
 
 /** 하늘의 별 (그림 기준 px, 기준 화면 led-guide-reference) */
 export const STARS: { x: number; y: number; r: number; o: number; d: number; dl: number }[] = [
