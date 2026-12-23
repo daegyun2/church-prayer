@@ -14,7 +14,6 @@ const PAD_X = 28;
 const INNER_GAP = 10;
 const NAME_PX = 30;
 const NAME_H = Math.ceil(NAME_PX * 1.3);
-const FOOT_H = 36;
 const LINE = 1.34;
 const BASE_PX = 40;
 const MIN_HALF_PX = 30; // 칸 카드에서 이보다 작아져야 하면 혼자 한 화면
@@ -37,7 +36,6 @@ function PrayerGridImpl({
   pageSec,
   width,
   height,
-  amens,
   onShown,
   onExit,
   onPage,
@@ -49,7 +47,6 @@ function PrayerGridImpl({
   pageSec: number;
   width: number;
   height: number;
-  amens?: Map<number, number>;
   onShown: (e: FeedEntry) => void;
   onExit: (e: FeedEntry) => void;
   /** 새 화면에 올린 카드 장수 (성도 폰 '내 순서' 예상 시간용) */
@@ -65,7 +62,7 @@ function PrayerGridImpl({
   const cellW = (width - GAP) / 2;
   const cellH = (height - GAP) / 2;
   // 테두리 1px×2 + 줄 높이 반올림 여유 4px를 빼서 잰다 (재는 상자가 실제보다 넓으면 마지막 줄이 잘림)
-  const textBox = (w: number, h: number) => ({ w: w - PAD_X * 2 - 2 - 4, h: h - PAD_Y * 2 - 2 - NAME_H - FOOT_H - INNER_GAP * 2 - 4 });
+  const textBox = (w: number, h: number) => ({ w: w - PAD_X * 2 - 2 - 4, h: h - PAD_Y * 2 - 2 - NAME_H - INNER_GAP - 4 });
   const half = textBox(cellW, cellH);
   const solo = textBox(width, height);
 
@@ -170,7 +167,7 @@ function PrayerGridImpl({
           }
         >
           {page.cards.map((c) => (
-            <PrayerCard key={c.e.seq} card={c} amen={amens ? amens.get(c.e.seq) ?? 0 : undefined} />
+            <PrayerCard key={c.e.seq} card={c} />
           ))}
         </div>
       ) : (
@@ -182,7 +179,8 @@ function PrayerGridImpl({
 
 export const PrayerGrid = memo(PrayerGridImpl);
 
-function PrayerCard({ card, amen }: { card: Card; amen?: number }) {
+// 2026-12-24: 카드 아래 '함께 기도 N'(공감 수)은 뺐다 → 이름 + 기도만
+function PrayerCard({ card }: { card: Card }) {
   const { e, font } = card;
   return (
     <article
@@ -198,23 +196,6 @@ function PrayerCard({ card, amen }: { card: Card; amen?: number }) {
       >
         {e.content}
       </p>
-      <div className="flex items-center gap-2" style={{ height: FOOT_H }}>
-        {amen !== undefined && (
-          <>
-            <PrayHands />
-            <span className="text-[26px] font-medium text-[#DCD3F2]">함께 기도 {amen.toLocaleString('ko-KR')}</span>
-          </>
-        )}
-      </div>
     </article>
-  );
-}
-
-function PrayHands() {
-  return (
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F2C76B" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M11.4 3.5 9 10l-3.5 4.5L4 18l4 2.5 3.4-4z" />
-      <path d="M12.6 3.5 15 10l3.5 4.5L20 18l-4 2.5-3.4-4z" />
-    </svg>
   );
 }
