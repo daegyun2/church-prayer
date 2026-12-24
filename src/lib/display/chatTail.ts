@@ -31,8 +31,19 @@ export class ChatTail {
     return this.pending.length;
   }
 
-  next(): QueueItem | null {
-    return this.pending.shift() ?? null;
+  /** 가장 먼저 온 댓글 + 기다리는 것 중 글이 똑같은 댓글 전부 (한 리본으로 묶음) */
+  nextGroup(): QueueItem[] {
+    const first = this.pending[0];
+    if (!first) return [];
+    const key = first.content.trim();
+    const same = this.pending.filter((i) => i.content.trim() === key);
+    this.pending = this.pending.filter((i) => i.content.trim() !== key);
+    return same;
+  }
+
+  /** 기다리는 리본 수 (같은 글은 하나로) */
+  groups(): number {
+    return new Set(this.pending.map((i) => i.content.trim())).size;
   }
 
   /** 대기 중인 것을 최신 n개만 남긴다 (멈춤·다른 화면이었다가 돌아올 때) */
