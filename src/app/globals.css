@@ -81,9 +81,17 @@ details > summary::-webkit-details-marker {
 /* 글씨 층이 바뀔 때 */
 @keyframes led-fade { from { opacity: 0; } to { opacity: 1; } }
 .led-fade { animation: led-fade 1.2s ease-out both; }
+/* 응원 댓글: 아래에서 위로 타고 올라가다 사라짐 */
+@keyframes led-climb {
+  0% { transform: translateY(0); opacity: 0; }
+  12% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translateY(-340px); opacity: 0; }
+}
+.led-climb { animation: led-climb 8s linear both; } /* 같은 속도로 올라야 알약끼리 겹치지 않음 */
 @media (prefers-reduced-motion: reduce) {
   .led-tree-layer { transition: none; }
-  .led-twinkle, .led-fade { animation: none; }
+  .led-twinkle, .led-climb, .led-fade { animation: none; }
 }
 
 /* LED 말풍선의 이모티콘 (윈도우 송출 PC) */

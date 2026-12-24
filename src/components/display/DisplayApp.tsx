@@ -1,16 +1,16 @@
 'use client';
 
 // 본당 LED 송출 화면 (CLAUDE.md 5-2, 2026-12-24 그림 나무 개편: docs/design/led-live-reference.html · led-guide-reference.html)
-// 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(기도 카드 2×2 + 오른쪽 나무 + 나무를 감아 도는 응원 리본)
+// 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(기도 카드 2×2 + 오른쪽 나무 + 떠오르는 응원 댓글)
 //       | closing(마무리: 나무 가운데, 불빛 전부)
 // - 나무 그림(TreeScene)은 모드가 바뀌어도 계속 떠 있고 위치만 옮긴다 → 접속 안내 → 실시간 전환 때 오른쪽으로 부드럽게 이동하며 불빛이 켜짐
 // - 기도제목: 카드 4장씩 pageSec초마다, 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
-// - 응원 댓글: 리본이 되어 나무를 감아 돌고 하늘로 사라짐 (같은 글은 한 리본으로)
+// - 응원 댓글: 하나씩 차례로, 최신 위주 (밀린 것은 건너뜀)
 // - 기도의 나무: 접수된 기도 1건 = 불빛 1개 (counts.lit: 승인 대기 + 승인, 숨김·삭제 제외)
 
 import { tabTitle } from '@/lib/eventText';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChatRibbon } from '@/components/display/ChatRibbon';
+import { ChatRise } from '@/components/display/ChatRise';
 import { ClosingOverlay, GuideOverlay, LiveOverlay, glowPreview, treePreview } from '@/components/display/DisplayScreens';
 import { glowProgress } from '@/components/display/TreeGlow';
 import { PrayerGrid } from '@/components/display/PrayerGrid';
@@ -218,7 +218,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
                 emptyText="기도제목을 기다리고 있습니다"
               />
             </div>
-            {chatShown && <ChatRibbon tail={chatTail} playing={s.chat_playing} onShown={onChatShown} seqsRef={chatOnScreen} />}
+            {chatShown && <ChatRise tail={chatTail} playing={s.chat_playing} onShown={onChatShown} seqsRef={chatOnScreen} />}
           </>
         )}
 
