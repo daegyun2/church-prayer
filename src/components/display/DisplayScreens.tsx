@@ -105,7 +105,7 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
   );
 }
 
-/** 실시간: 왼쪽 위 큰 숫자, 오른쪽 아래(언덕 위) QR — 설명 문구 없음 (2026-12-24 목사님 피드백) */
+/** 실시간: 왼쪽 위 큰 숫자, 오른쪽 위 QR — 설명 문구 없음 (2026-12-24). ✦는 이 화면에서 화면 밖이라 QR이 가릴 필요 없음 */
 export function LiveOverlay({ state, lit }: { state: DisplayState; lit: number }) {
   const url = useJoinUrl();
   const fullAt = state.settings.tree_full_at || 500;
@@ -120,7 +120,7 @@ export function LiveOverlay({ state, lit }: { state: DisplayState; lit: number }
         </p>
       </div>
 
-      <div className="absolute rounded-2xl bg-white p-3" style={{ right: 40, bottom: 36, boxShadow: '0 0 28px rgba(255,200,120,0.35)' }}>
+      <div className="absolute z-10 rounded-2xl bg-white p-3" style={{ right: 40, top: 36, boxShadow: '0 0 28px rgba(255,200,120,0.35)' }}>
         {url && <QrSvg text={url} size={160} bg="#ffffff" fg="#0B0A18" quiet={1} />}
       </div>
     </div>
