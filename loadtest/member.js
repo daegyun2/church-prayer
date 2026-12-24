@@ -29,6 +29,8 @@
 //   PRAYER_RATE        기도 보내는 비율 (기본 0.9)
 //   EDIT_RATE          보낸 사람 중 고치는 비율 (기본 0.2)
 //   RESEND_RATE        보낸 사람 중 한 번 더 보내 보는 비율 (기본 0.1, 409 already_sent가 정상)
+//   PRAYER_PER_SEC     기도를 1초에 이만큼씩 고르게 보내기 (기본 0 = 앞쪽에 몰리는 분포). LED에서 나무가 차는 모습을 볼 때.
+//                      접속이 끝나고 5초 뒤부터 기기 번호 순서대로. 응원 댓글도 그동안 고르게 퍼짐
 //   WALL               '함께 기도하기' 탭을 여는 사람 비율 (기본 0.5). 0이면 끔
 //   AMENS              탭을 연 사람이 누르는 '함께 기도합니다' 최대 수 (기본 0: 2026-12-24 폰에서 공감 버튼을 뺌. 서버만 보려면 6 등)
 //
@@ -58,6 +60,7 @@ const rate = (v, d) => Math.min(1, Math.max(0, Number(v ?? d)));
 const PRAYER_RATE = rate(__ENV.PRAYER_RATE, 0.9);
 const EDIT_RATE = rate(__ENV.EDIT_RATE, 0.2);
 const RESEND_RATE = rate(__ENV.RESEND_RATE, 0.1);
+const PRAYER_PER_SEC = Math.max(0, Number(__ENV.PRAYER_PER_SEC || 0));
 const WALL = Math.min(1, Math.max(0, Number(__ENV.WALL ?? 0.5)));
 const AMENS = Math.max(0, Number(__ENV.AMENS ?? 0));
 
@@ -227,7 +230,7 @@ let lastMy = 0;
 
 function planSends() {
   // 첫 기도: 2~7분 사이, 앞쪽(2~4분)에 몰리도록 제곱 분포
-  const first = T.rampEnd + (T.burstEnd - T.rampEnd) * Math.random() ** 2;
+  const first = PRAYER_PER_SEC ? T.rampEnd + 5 + (__VU - 1) / PRAYER_PER_SEC : T.rampEnd + (T.burstEnd - T.rampEnd) * Math.random() ** 2;
   if (Math.random() < PRAYER_RATE) {
     prayerAt = first;
     // 고치기·다시 보내기는 실제 초 기준(시간 축소와 무관): 쓰고 나서 금방 하는 행동
@@ -240,6 +243,7 @@ function planSends() {
   if (chats.length && Math.random() < 0.3) chats.push(uniform(T.rampEnd, T.burstEnd));
   // 7~20분: 가끔 — 40%가 1건
   if (Math.random() < 0.4) chats.push(uniform(T.burstEnd, T.steadyEnd));
+  if (PRAYER_PER_SEC) for (let i = 0; i < chats.length; i++) chats[i] = uniform(T.rampEnd + 5, T.steadyEnd);
   chatAts = chats.sort((a, b) => a - b);
 
   // 함께 기도하기: WALL 비율만, 기도 몰림 뒤 아무 때나 3~8분 동안 열어 봄
@@ -519,7 +523,9 @@ export default function () {
   }
 
   // 폰과 같은 4초 ± 0.5초 주기
-  sleep(4 + (Math.random() - 0.5));
+  const pause = 4 + (Math.random() - 0.5);
+  // 고르게 보내기: 보낼 시각에 맞춰 깨어남 (폴링 주기에 묶여 몰리지 않게)
+  sleep(PRAYER_PER_SEC && prayerAt < Infinity ? Math.max(0.05, Math.min(pause, prayerAt - elapsedSec())) : pause);
 }
 
 export function handleSummary(data) {
