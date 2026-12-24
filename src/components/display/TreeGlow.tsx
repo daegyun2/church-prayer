@@ -4,10 +4,11 @@
 // - 빛나는 그림(tree-night-glow.png)을 기본 그림 위에 조금씩 드러낸다. 자료는 scripts/tree-assets.mjs가 만든 두 장
 //   tree-glow-layer.png: RGB = 빛나는 그림, A = 빛 마스크(빛나는 그림 − 기본 그림, 가장자리 부드럽게)
 //   tree-glow-dist.png : 뿌리 끝(0) → 밑동 → 줄기 → 가지 끝(65535) 거리
-// - 진행률 = 송출 수 / tree_full_at (시작 기준 없음, 송출 1개부터). 거리가 짧은 곳부터 드러나고,
+// - 진행률 = 받은 기도 수 / tree_full_at (전구·왼쪽 위 숫자와 같은 기준, 1개부터). 거리가 짧은 곳부터 드러나고,
 //   맨 앞 경계는 부드러운 그라데이션(SOFT) + 조금 더 밝게(FRONT)
-// - 숫자가 바뀌면 1.5초에 걸쳐 따라간다. 성능: 거리순으로 정렬해 둔 픽셀 중 '이번에 바뀌는 거리 구간'만 고치고,
-//   바뀐 상자만 캔버스에 올린다. 그 밖의 때에는 아무것도 하지 않음
+// - 기도 1개가 늘 같은 양의 빛을 더한다: 거리 순서는 그대로 두고, 자리를 '거기까지의 빛의 양(0~1)'으로 바꿔 쓴다
+// - 숫자가 바뀌면 다음 숫자가 올 때까지(3초) 일정한 속도로 따라간다 → 뭉텅이로 뛰지 않고 이어서 차오름
+// - 성능: 정렬해 둔 픽셀 중 '이번에 바뀌는 구간'만 고치고, 바뀐 상자만 캔버스에 올린다. 그 밖의 때에는 아무것도 하지 않음
 
 import { memo, useEffect, useRef } from 'react';
 import { GLOW_BOX, TREE_GLOW_DIST, TREE_GLOW_LAYER } from '@/lib/display/treeLights';
@@ -15,13 +16,16 @@ import { GLOW_BOX, TREE_GLOW_DIST, TREE_GLOW_LAYER } from '@/lib/display/treeLig
 const SOFT = 0.03; // 드러나는 경계의 부드러운 폭 (진행률 단위)
 const FRONT = 0.05; // 맨 앞의 조금 더 밝은 띠
 const FRONT_LIFT = 0.3; // 맨 앞 밝기 (흰빛 쪽으로 30%)
-const EASE_MS = 1500;
+const FOLLOW_MS = 3000; // 접수 건수를 다시 읽는 간격(DisplayApp counts 3초)과 같게
+/** 진행률 1에서 맨 끝 가지까지 완전히 켜지도록 경계 폭만큼 더 간다 */
+const OVERSHOOT = 1 + SOFT + FRONT;
 const STEP_MS = 83;
 
 interface GlowData {
   /** 거리순으로 정렬한 픽셀 (상자 안 번호) */
   idx: Int32Array;
-  dist: Float32Array;
+  /** 뿌리 끝부터 이 픽셀까지 쌓인 빛의 양 (0~1, idx 순서로 커짐) */
+  at: Float32Array;
   rgb: Uint8Array; // idx 순서
   alpha: Uint8Array; // 마스크, idx 순서
   xs: Uint16Array;
@@ -58,16 +62,20 @@ function loadGlow(): Promise<GlowData | null> {
     const n = list.length;
     const out: GlowData = {
       idx: new Int32Array(n),
-      dist: new Float32Array(n),
+      at: new Float32Array(n),
       rgb: new Uint8Array(n * 3),
       alpha: new Uint8Array(n),
       xs: new Uint16Array(n),
       ys: new Uint16Array(n),
     };
+    let total = 0;
+    for (const i of list) total += L[i * 4 + 3];
+    let sum = 0;
     for (let k = 0; k < n; k++) {
       const i = list[k];
       out.idx[k] = i;
-      out.dist[k] = d(i);
+      sum += L[i * 4 + 3];
+      out.at[k] = sum / total;
       out.rgb[k * 3] = L[i * 4];
       out.rgb[k * 3 + 1] = L[i * 4 + 1];
       out.rgb[k * 3 + 2] = L[i * 4 + 2];
@@ -80,7 +88,7 @@ function loadGlow(): Promise<GlowData | null> {
   return dataPromise;
 }
 
-/** 정렬된 거리 배열에서 v 이상이 처음 나오는 자리 */
+/** 정렬된 배열에서 v 이상이 처음 나오는 자리 */
 function lowerBound(a: Float32Array, v: number): number {
   let lo = 0;
   let hi = a.length;
@@ -113,11 +121,11 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
       if (!g) return;
       const lo = Math.min(p, s.painted) - SOFT - FRONT - 0.001;
       const hi = Math.max(p, s.painted) + 0.001;
-      const k0 = lowerBound(g.dist, lo);
-      const k1 = lowerBound(g.dist, hi);
+      const k0 = lowerBound(g.at, lo);
+      const k1 = lowerBound(g.at, hi);
       let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let k = k0; k < k1; k++) {
-        const gap = p - g.dist[k];
+        const gap = p - g.at[k];
         const o = g.idx[k] * 4;
         if (gap <= 0) {
           px[o + 3] = 0;
@@ -141,18 +149,17 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
     };
 
     const tick = (now: number) => {
-      const t = Math.min(1, (now - s.start) / EASE_MS);
+      const t = Math.min(1, (now - s.start) / FOLLOW_MS);
       if (now - s.last >= STEP_MS || t >= 1) {
         s.last = now;
-        const e = 1 - Math.pow(1 - t, 3);
-        s.cur = s.from + (s.to - s.from) * e;
+        s.cur = s.from + (s.to - s.from) * Math.max(0, t);
         paint(s.cur);
       }
       s.raf = t < 1 ? requestAnimationFrame(tick) : 0;
     };
     kick.current = () => {
       if (!s.data) return;
-      if (Math.abs(s.to - s.cur) < 0.0005) return;
+      if (Math.abs(s.to - s.cur) < 0.00001) return;
       s.from = s.cur;
       s.start = performance.now();
       s.last = 0;
@@ -172,7 +179,7 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
   }, []);
 
   useEffect(() => {
-    st.current.to = Math.max(0, Math.min(1, progress));
+    st.current.to = Math.max(0, Math.min(1, progress)) * OVERSHOOT;
     kick.current();
   }, [progress]);
 
@@ -190,7 +197,7 @@ function TreeGlowImpl({ progress, visible }: { progress: number; visible: boolea
 
 export const TreeGlow = memo(TreeGlowImpl);
 
-/** 송출된 기도 수 → 줄기 빛 진행률. 송출 1개부터 바로, fullAt개에서 나무 전체 */
-export function glowProgress(displayed: number, fullAt: number): number {
-  return Math.min(1, Math.max(0, displayed) / Math.max(1, fullAt));
+/** 받은 기도 수 → 줄기 빛 진행률. 1개부터 바로, fullAt개에서 나무 전체 */
+export function glowProgress(received: number, fullAt: number): number {
+  return Math.min(1, Math.max(0, received) / Math.max(1, fullAt));
 }

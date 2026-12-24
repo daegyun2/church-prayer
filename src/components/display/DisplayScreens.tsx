@@ -24,7 +24,7 @@ export function treePreview(): number | null {
   return previewParam('tree');
 }
 
-/** 줄기·가지 빛 미리보기: /display?glow=150 (실제 송출 수 대신 이 숫자로) */
+/** 줄기·가지 빛 미리보기: /display?glow=150 (받은 기도 수 대신 이 숫자로) */
 export function glowPreview(): number | null {
   return previewParam('glow');
 }

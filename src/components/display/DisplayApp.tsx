@@ -193,9 +193,9 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const lit = closing ? LIGHTS.length : counted;
   // 화면별 나무 위치·크기
   const view = cardsActive ? TREE_VIEWS.live : closing ? TREE_VIEWS.closing : TREE_VIEWS.guide;
-  // 줄기 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수). 마무리 화면은 전부 켠다
+  // 줄기 빛: 전구와 같은 받은 기도 수 기준 (미리보기 ?glow=기도수). 마무리 화면은 전부 켠다
   const fullAt = s.tree_full_at || 500;
-  const glow = closing ? 1 : glowProgress(glowPreview() ?? state.counts.displayed ?? 0, fullAt);
+  const glow = closing ? 1 : glowProgress(glowPreview() ?? counted, fullAt);
 
   return (
     <>
