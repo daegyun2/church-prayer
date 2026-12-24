@@ -125,7 +125,7 @@ function TreeSceneImpl({
   fullAt: number;
   /** 접속 안내에서는 빛 없이 그림만 */
   showLights: boolean;
-  /** 왼쪽 글씨 영역을 어둡게 (실시간·합심기도) */
+  /** 왼쪽 글씨 영역을 어둡게 (실시간) */
   dimLeft: boolean;
 }) {
   const staticRef = useRef<HTMLCanvasElement>(null);

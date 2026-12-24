@@ -100,8 +100,6 @@
       "private_content_display": "hide",
       "display_mode": "guide",
       "prayer_playing": true, "chat_playing": true, "chat_visible": true,
-      "prayer_font_px": 44, "chat_font_px": 30,
-      "prayer_speed": 40, "chat_speed": 60,
       "prayer_repeat": true,
       "prayer_max_len": 100, "chat_max_len": 100,
       "tree_full_at": 500, "tree_glow_start": 30,
@@ -113,7 +111,7 @@
   - **화면 문구 매핑 (2026-12-21 결정)**: 큰 세리프 제목 = `events.title`("복음의 빛, 기도의 빛") / 그 아래 accent(LED는 금색 `warm-400`) 한 줄 = `events.slogan`(교회 표어) /
     맨 위 작은 줄 = `"{church_name} · {year} {event_name}"`. 탭 제목 `"{title} · {church_name}"`, 개인정보 동의 "수집 주체: {church_name}",
     LED 왼쪽 위 `"{church_name} {year} {event_name}"`, 마무리 화면 하단 `"{church_name} · {title}"`, 엑셀 파일명 `{year}_{church_name}_{event_name}_{종류}.xlsx`. 조합 함수는 `src/lib/eventText.ts`
-  - `display_mode`: `guide`(접속 안내) | `live`(기도 70% + 채팅 30%) | `prayer_full`(합심기도) | `closing`(마무리)
+  - `display_mode`: `guide`(접속 안내) | `live`(기도 70% + 채팅 30%) | `closing`(마무리). 합심기도(`prayer_full`)와 글자 크기·속도 설정은 2026-12-24 없앰(DB 기본값에는 남아 있지만 쓰지 않음)
   - 시드 행사 2개: **`newyear-2026`(실제 행사)** + **`dev`(개발·테스트 전용)**. 앱이 쓰는 행사는 env `NEXT_PUBLIC_EVENT_SLUG`
   - **실제 행사 slug는 Vercel Production에서만** 쓴다. 로컬(`.env.local`), Vercel Preview, 자동 검증·테스트는 전부 `dev` (2026-12-21 결정)
   - `NEXT_PUBLIC_EVENT_SLUG`는 빌드 시점에 코드에 박힌다. 그래서 `next start`는 빌드할 때의 slug를 쓴다. 다른 slug로 검증하려면 `next dev`를 쓰거나 다시 빌드
@@ -193,11 +191,11 @@
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
 - **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(새 그림 세트: `tree-night.png` 기본·`tree-night-glow.png`·`tree-night-bulbs.png`, `scripts/tree-assets.mjs`로 화면용 자료 생성), 실시간은 나무 전체를 오른쪽에 줄여 놓고 왼쪽 위 큰 숫자 + 기도 카드 2×2, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 올라가는 알약(최대 5개). 표어는 접속 안내에만
-- 모드: `guide`(QR + 참여 방법) | `live` | `prayer_full`(채팅 숨김, 기도 전체 화면) | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
+- 모드: `guide`(QR + 참여 방법) | `live` | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
 - **기도: 스크롤 대신 카드 4장(2×2)씩 `prayer_page_sec`(기본 5초)마다 넘김** (2026-12-23). **카드 크기 고정**, 칸에 안 들어가면 글자만 축소(40→최소 26px). '혼자 한 화면' 규칙 없음(2026-12-24). 화면에 올린 순간 커서, 넘길 때 resume 보고
 - **응원댓글: 최신 위주** (`get_display_queue(..., p_tail)`, 최신 6개만 대기). 밀린 것은 건너뛴다(폰 채팅창에는 전부 남음)
-- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). 정해진 657곳(`public/brand/tree-light-points.json`, 그림 속 전구 444곳 먼저)에 순서대로 1건 = 1자리. 그림 속 전구는 전구 그림에서 그 자리만 드러내고 추가 자리는 코드로 그림. 캔버스 2장(고정/움직임), 새 기도는 밑동에서 떠오름, 최근 5개 조금 더 밝게. 마무리는 전부 켬. `tree_full_at`(기본 500)에서 후광 최대 + "나무를 가득 채웠습니다". 가지 규칙(`tree_branch_every`)은 2026-12-24 없앰. 미리보기 `?tree=N`
+- **기도의 나무**: 불빛 수 = `counts.lit` = 승인 대기 + 승인 기도 수 (2026-12-24: **접수 즉시 켜짐**, 숨김·삭제하면 빠짐, 고쳐도 그대로 1개. 카드 송출은 승인 후). 정해진 657곳(`public/brand/tree-light-points.json`, 그림 속 전구 444곳 먼저)에 순서대로 1건 = 1자리. 그림 속 전구는 전구 그림에서 그 자리만 드러내고 추가 자리는 코드로 그림. 캔버스 2장(고정/움직임), 새 기도는 밑동에서 떠오름, 최근 5개 조금 더 밝게. 마무리는 전부 켬. `tree_full_at`(DB 기본 500, **두 행사 모두 400으로 설정**, 2026-12-24)에서 후광 최대 + "나무를 가득 채웠습니다". 가지 규칙(`tree_branch_every`)은 2026-12-24 없앰. 미리보기 `?tree=N`
 - **줄기·가지 빛** (2026-12-24): 잎 불빛과 별개 층, **송출된 기도 수**(`counts.displayed`) 기준. 진행률 = 송출 수 / `tree_full_at`, **송출 1개부터**(시작 기준 없음) 빛나는 그림을 언덕 위 뿌리 끝 → 밑동 → 줄기 → 가지 순서로 드러냄(`tree-glow-layer.png` + 거리 `tree-glow-dist.png`), 진행률이 바뀔 때 바뀐 구간만 다시 그림. 마무리는 전부. 미리보기 `?glow=N`
 - 기도 카드 공감 수: `useAmenCounts` 5초, `get_prayer_wall(p_with_cards=false)`
 - 송출 순서: `approved_seq` 오름차순. 긴 글도 자르지 않고 자동 줄바꿈
@@ -215,7 +213,7 @@
 - 현황: 현재 접속, 누적 참여, 기도 접수, 채팅 접수, 송출 완료/대기 (`get_stats`, 5초 갱신, 서버 10초 캐시)
 - **승인 대기열**: 큰 승인/숨김 버튼, 여러 개 선택해서 일괄 승인, flagged 항목은 사유 강조
 - 목록: 기도제목/채팅 탭, 이름·내용 키워드 검색, 날짜·시간 범위, 공개 여부, 상태(대기/승인/송출완료/숨김), 정렬(접수순/가나다순)
-- 송출 제어: 기도/채팅 접수 시작·마감, 송출 재생·일시정지, 글자 크기, 속도, 반복, 채팅창 표시/숨김, **LED 모드 4개 전환 버튼**
+- 송출 제어: 기도/채팅 접수 시작·마감, 송출 재생·일시정지, 카드 넘김 초, 반복, 채팅창 표시/숨김, **LED 모드 3개 전환 버튼**(접속 안내·실시간 소통·마무리)
 - 메시지 관리: 숨김, 삭제(soft), 사용자 차단, 금칙어 추가/삭제, 송출 방식(자동/승인) 전환
 - 설정: 행사명, 연도, 표어, 마무리 메시지, 비공개 기도 표시 방식, 채팅 최대 글자 수
 - 접속 QR 표시/인쇄 (church-cafe `qrcode.ts`)

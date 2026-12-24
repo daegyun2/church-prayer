@@ -2,7 +2,7 @@
 
 // 본당 LED 송출 화면 (CLAUDE.md 5-2, 2026-12-24 그림 나무 개편: docs/design/led-live-reference.html · led-guide-reference.html)
 // 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(기도 카드 2×2 + 오른쪽 나무 + 떠오르는 응원 댓글)
-//       | prayer_full(합심기도: 카드 넓게, 응원 댓글 없음) | closing(마무리: 나무 가운데, 불빛 전부)
+//       | closing(마무리: 나무 가운데, 불빛 전부)
 // - 나무 그림(TreeScene)은 모드가 바뀌어도 계속 떠 있고 위치만 옮긴다 → 접속 안내 → 실시간 전환 때 오른쪽으로 부드럽게 이동하며 불빛이 켜짐
 // - 기도제목: 카드 4장씩 pageSec초마다, 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
 // - 응원 댓글: 최신 위주 (밀린 것은 건너뜀)
@@ -33,7 +33,6 @@ const GRID_X = 56;
 const GRID_Y = 200;
 const GRID_H = 814; // 카드 2줄 × 395 + 간격 24
 const LIVE_GRID_W = 884; // 카드 한 장 430
-const FULL_GRID_W = 1120;
 
 async function fetchState(): Promise<DisplayState | null> {
   try {
@@ -186,15 +185,14 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
 
   useWakeLock(true);
 
-  const cardsActive = mode === 'live' || mode === 'prayer_full';
-  const full = mode === 'prayer_full';
-  const chatShown = mode === 'live' && s.chat_visible;
+  const cardsActive = mode === 'live';
+  const chatShown = cardsActive && s.chat_visible;
   const closing = mode === 'closing';
   // 잎 전구 수 = 접수된 기도 수 (미리보기 ?tree=). 마무리 화면은 전구를 모두 켠다
   const counted = treePreview() ?? state.counts.lit ?? state.counts.approved;
   const lit = closing ? LIGHTS.length : counted;
   // 화면별 나무 위치·크기
-  const view = mode === 'live' ? TREE_VIEWS.live : full ? TREE_VIEWS.full : closing ? TREE_VIEWS.closing : TREE_VIEWS.guide;
+  const view = cardsActive ? TREE_VIEWS.live : closing ? TREE_VIEWS.closing : TREE_VIEWS.guide;
   // 줄기 빛: LED에 실제로 송출된 기도 수 기준 (미리보기 ?glow=송출수). 마무리 화면은 전부 켠다
   const fullAt = s.tree_full_at || 500;
   const glow = closing ? 1 : glowProgress(glowPreview() ?? state.counts.displayed ?? 0, fullAt);
@@ -206,13 +204,13 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
 
         {cardsActive && (
           <>
-            <LiveOverlay state={state} lit={counted} full={full} />
+            <LiveOverlay state={state} lit={counted} />
             <div className="absolute" style={{ left: GRID_X, top: GRID_Y }}>
               <PrayerGrid
                 feeder={prayerFeeder}
                 playing={s.prayer_playing}
                 pageSec={s.prayer_page_sec}
-                width={full ? FULL_GRID_W : LIVE_GRID_W}
+                width={LIVE_GRID_W}
                 height={GRID_H}
                 onShown={onPrayerShown}
                 onExit={onPrayerExit}

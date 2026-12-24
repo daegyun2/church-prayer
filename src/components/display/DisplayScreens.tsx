@@ -105,8 +105,8 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
   );
 }
 
-/** 실시간·합심기도: 왼쪽 위 큰 숫자, 오른쪽 아래(언덕 위) QR — 설명 문구 없음 (2026-12-24 목사님 피드백) */
-export function LiveOverlay({ state, lit, full }: { state: DisplayState; lit: number; full: boolean }) {
+/** 실시간: 왼쪽 위 큰 숫자, 오른쪽 아래(언덕 위) QR — 설명 문구 없음 (2026-12-24 목사님 피드백) */
+export function LiveOverlay({ state, lit }: { state: DisplayState; lit: number }) {
   const url = useJoinUrl();
   const fullAt = state.settings.tree_full_at || 500;
   return (
@@ -117,7 +117,6 @@ export function LiveOverlay({ state, lit, full }: { state: DisplayState; lit: nu
         </p>
         <p className="m-0 text-[32px] font-medium text-[#EAE4F7]">
           {lit >= fullAt ? '개의 기도가 나무를 가득 채웠습니다' : '개의 기도가 빛이 되었습니다'}
-          {full && <span className="ml-5 rounded-full border border-[rgba(255,220,150,0.35)] px-4 py-1 text-[26px] text-[#F2C76B]">합심기도</span>}
         </p>
       </div>
 

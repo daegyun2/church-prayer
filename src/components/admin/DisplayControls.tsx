@@ -5,12 +5,11 @@ import { Btn, OnOff, Panel, Stepper } from '@/components/admin/ui';
 
 const MODES: { value: DisplayMode; label: string; desc: string }[] = [
   { value: 'guide', label: '접속 안내', desc: 'QR·참여 방법' },
-  { value: 'live', label: '실시간 소통', desc: '기도 70% + 채팅 30%' },
-  { value: 'prayer_full', label: '합심기도', desc: '채팅 숨김, 기도 전체' },
+  { value: 'live', label: '실시간 소통', desc: '기도 카드·나무·응원 댓글' },
   { value: 'closing', label: '마무리', desc: '참여 인원·마무리 인사' },
 ];
 
-/** 송출 제어: LED 모드, 송출 방식, 접수 시작/마감, 재생/일시정지, 글자 크기·속도, 함께 기도하기(맨 아래, 송출 방식과 떨어뜨림) */
+/** 송출 제어: LED 모드, 송출 방식, 접수 시작/마감, 재생/일시정지, 카드 넘김, 함께 기도해요 목록(맨 아래, 송출 방식과 떨어뜨림) */
 export function DisplayControls({
   settings,
   onPatch,
@@ -24,7 +23,7 @@ export function DisplayControls({
   return (
     <div className="flex flex-col gap-4">
       <Panel title="LED 화면 모드">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className="grid gap-2 md:grid-cols-3">
           {MODES.map((m) => {
             const active = s.display_mode === m.value;
             return (
@@ -118,18 +117,11 @@ export function DisplayControls({
           <div className="flex flex-col gap-3">
             <OnOff label="기도제목 송출" value={s.prayer_playing} onLabel="재생" offLabel="일시정지" disabled={busy} onChange={(v) => onPatch({ prayer_playing: v })} />
             <OnOff label="기도제목 반복 송출" value={s.prayer_repeat} onLabel="반복" offLabel="한 번만" disabled={busy} onChange={(v) => onPatch({ prayer_repeat: v })} />
-            <div className="flex flex-wrap gap-6">
-              <Stepper label="기도 카드 글자 크기" value={s.prayer_font_px} step={4} min={24} max={96} unit="px" onChange={(v) => onPatch({ prayer_font_px: v })} />
-              <Stepper label="카드 넘김 (4장씩)" value={s.prayer_page_sec} step={1} min={3} max={30} unit="초" onChange={(v) => onPatch({ prayer_page_sec: v })} />
-            </div>
+            <Stepper label="카드 넘김 (4장씩)" value={s.prayer_page_sec} step={1} min={3} max={30} unit="초" onChange={(v) => onPatch({ prayer_page_sec: v })} />
           </div>
           <div className="flex flex-col gap-3">
             <OnOff label="채팅 송출" value={s.chat_playing} onLabel="재생" offLabel="일시정지" disabled={busy} onChange={(v) => onPatch({ chat_playing: v })} />
             <OnOff label="채팅창" value={s.chat_visible} onLabel="표시" offLabel="숨김" disabled={busy} onChange={(v) => onPatch({ chat_visible: v })} />
-            <div className="flex flex-wrap gap-6">
-              <Stepper label="채팅 글자 크기" value={s.chat_font_px} step={2} min={18} max={64} unit="px" onChange={(v) => onPatch({ chat_font_px: v })} />
-
-            </div>
           </div>
         </div>
       </Panel>
@@ -148,7 +140,7 @@ export function DisplayControls({
             )
           }
         />
-        <p className="mt-2 text-[14px] text-ink-sub">서버가 느려지면 먼저 이것을 끄세요. 공감('함께 기도합니다') 버튼은 2026-12-24에 뺐습니다.</p>
+        <p className="mt-2 text-[14px] text-ink-sub">서버가 느려지면 먼저 이것을 끄세요.</p>
       </Panel>
 
     </div>

@@ -1,6 +1,6 @@
 // DB 타입 정의 (supabase/schema.sql과 1:1로 맞춘다)
 
-export type DisplayMode = 'guide' | 'live' | 'prayer_full' | 'closing';
+export type DisplayMode = 'guide' | 'live' | 'closing';
 export type Moderation = 'approval' | 'auto';
 export type PrivateContentDisplay = 'hide' | 'name_only';
 
@@ -14,10 +14,6 @@ export interface EventSettings {
   prayer_playing: boolean;
   chat_playing: boolean;
   chat_visible: boolean;
-  prayer_font_px: number;
-  chat_font_px: number;
-  prayer_speed: number;
-  chat_speed: number;
   prayer_repeat: boolean;
   prayer_max_len: number;
   chat_max_len: number;

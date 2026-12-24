@@ -5,10 +5,6 @@ export interface DisplaySettings {
   prayer_playing: boolean;
   chat_playing: boolean;
   chat_visible: boolean;
-  prayer_font_px: number;
-  chat_font_px: number;
-  prayer_speed: number;
-  chat_speed: number;
   prayer_repeat: boolean;
   prayer_open: boolean;
   chat_open: boolean;
