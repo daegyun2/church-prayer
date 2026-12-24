@@ -24,7 +24,7 @@ export function messageForCode(code: string, extra?: { retryAfter?: number; maxL
     case 'already_sent':
       return '이미 보낸 기도가 있어요. 아래에서 보실 수 있어요.';
     case 'not_editable':
-      return '이미 확인이 끝나 고칠 수 없어요.';
+      return '담당자가 확인하고 있어 지금은 고칠 수 없어요.';
     case 'amen_off':
       return "지금은 '함께 기도합니다'를 잠시 쉬고 있어요.";
     case 'not_found':

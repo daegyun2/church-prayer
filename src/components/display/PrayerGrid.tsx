@@ -122,10 +122,26 @@ function PrayerGridImpl({
         return keep.length === cur.cards.length ? cur : { ...cur, cards: keep };
       });
     };
+    // 성도가 고친 글은 떠 있는 카드에서도 바로 바꾼다 (글자 크기도 다시 맞춤)
+    feeder.onUpdated = (updated) => {
+      const cur = pageRef.current;
+      if (!cur) return;
+      let changed = false;
+      const cards = cur.cards.map((c) => {
+        const u = updated.get(c.e.seq);
+        if (!u || (u.content === c.e.content && u.name === c.e.name && !!u.private === !!c.e.private)) return c;
+        changed = true;
+        return { e: { ...c.e, ...u }, font: fit(u.content, propsRef.current.cell, BASE_PX, MIN_PX) ?? MIN_PX };
+      });
+      if (!changed) return;
+      const bySeq = new Map(cards.map((c) => [c.e.seq, c]));
+      setPage((p) => (p && p.id === cur.id ? { ...p, cards: p.cards.map((c) => bySeq.get(c.e.seq) ?? c) } : p));
+    };
     return () => {
       feeder.onInvalid = null;
+      feeder.onUpdated = null;
     };
-  }, [feeder]);
+  }, [feeder, fit]);
 
   return (
     <section aria-label="기도제목" className="relative" style={{ width, height }}>

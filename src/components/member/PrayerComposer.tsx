@@ -2,7 +2,7 @@
 
 // 기도제목 쓰기 + 보낸 뒤 내 기도 (2026-12-24 재구성: 줄 서서 한 손으로, 기기당 1개)
 // - 아직 안 보냈으면: 큰 쓰기 칸. 실명/익명 + 보내기는 화면 아래 고정(엄지 위치, 자판이 올라오면 자판 위)
-// - 보냈으면: 쓰기 칸 대신 내 기도 + 순서 + [고치기](승인 대기일 때만) + [내 기도카드 저장]
+// - 보냈으면: 쓰기 칸 대신 내 기도 + 순서 + [고치기](접수 중이면 화면에 나온 뒤에도) + [내 기도카드 저장]
 // - 쓰던 글과 선택은 바뀔 때마다 바로 이 폰에 저장 → 화면을 끄거나 나갔다 와도 그대로
 // 상태는 이 컴포넌트 안에만 둔다 → 댓글·기도 카드가 갱신돼도 다시 그려지지 않는다
 
@@ -62,7 +62,7 @@ function statusLine(p: MyPrayer, st: MyPrayerStatus | undefined, r: MyPrayersRes
   if (!st || !r) return { title: '확인하고 있어요…', desc: '' };
   switch (st.state) {
     case 'pending':
-      return { title: '승인 대기', desc: '담당자가 확인한 뒤 본당 화면에 나와요.' };
+      return { title: '담당자 확인 중', desc: '담당자가 확인한 뒤 본당 화면에 나와요.' };
     case 'waiting':
       return r.playing
         ? { title: '화면에 나올 차례를 기다려요', desc: waitText(st.ahead ?? 0, r.page_sec) }
@@ -95,7 +95,8 @@ function PrayerComposerImpl({
 }) {
   const prayers = useMyPrayers();
   const mine = currentMyPrayer(prayers);
-  const status = useMyPrayerStatus(deviceId, prayers);
+  const [editCount, setEditCount] = useState(0);
+  const status = useMyPrayerStatus(deviceId, prayers, editCount);
   const myStatus = mine?.seq !== undefined ? status?.items.find((i) => i.seq === mine.seq) : undefined;
 
   const [text, setText] = useState('');
@@ -147,10 +148,10 @@ function PrayerComposerImpl({
     if (status) forgetMissingPrayers(new Set(status.items.map((i) => i.seq)));
   }, [status]);
 
-  // 고치던 기도가 승인·숨김 등으로 더는 고칠 수 없으면 고치기 화면을 닫는다
+  // 고치던 기도가 숨김·삭제되어 더는 고칠 수 없으면 고치기 화면을 닫는다
   useEffect(() => {
     if (!editing || !myStatus) return;
-    if (myStatus.state !== 'pending') {
+    if (myStatus.state === 'hidden') {
       setEditing(false);
       setError(null);
       saveDraft('');
@@ -158,7 +159,7 @@ function PrayerComposerImpl({
       const c = { ...choice, editSeq: undefined };
       setChoice(c);
       saveChoice(c);
-      onToast('담당자 확인이 끝나 이제는 고칠 수 없어요.');
+      onToast(messageForCode('not_editable'));
     }
   }, [editing, myStatus, choice, onToast]);
 
@@ -225,11 +226,12 @@ function PrayerComposerImpl({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ participantId: deviceId, seq: mine.seq, content: text, namePublic: choice.name === 'public', contentPublic: !choice.priv }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; retryAfter?: number; maxLen?: number };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; status?: string; retryAfter?: number; maxLen?: number };
       if (res.ok && data.ok) {
         updateMyPrayer(mine.id, { content: text.trim(), namePublic: choice.name === 'public', contentPublic: !choice.priv });
         stopEditing();
-        onToast('고친 기도를 보냈어요. 담당자가 다시 확인해요.');
+        setEditCount((n) => n + 1);
+        onToast(data.status === 'pending' ? '고친 기도를 보냈어요. 담당자가 확인한 뒤 화면에 나와요.' : '기도를 고쳤어요.');
       } else {
         if (data.code === 'no_consent') onNeedConsent();
         if (data.code === 'not_editable') stopEditing();
@@ -259,7 +261,7 @@ function PrayerComposerImpl({
   }
 
   const line = mine ? statusLine(mine, myStatus, status) : null;
-  const canEdit = open && mine?.seq !== undefined && myStatus?.state === 'pending';
+  const canEdit = open && mine?.seq !== undefined && !!myStatus && myStatus.state !== 'hidden';
   const hidden = myStatus?.state === 'hidden';
 
   return (
@@ -392,7 +394,7 @@ function PrayerComposerImpl({
             >
               <DownloadIcon size={22} />내 기도카드 저장
             </button>
-            {canEdit && <p className="text-center text-sub text-ink-sub">승인되기 전까지만 고칠 수 있어요.</p>}
+            {canEdit && <p className="text-center text-sub text-ink-sub">기도를 받는 동안 언제든 고칠 수 있어요.</p>}
           </div>
         </div>
       ) : (

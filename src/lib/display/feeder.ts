@@ -16,6 +16,7 @@ interface QueueResponse {
   ok: boolean;
   items: QueueItem[];
   valid: number[];
+  updated?: QueueItem[]; // check로 넘긴 항목 중 성도가 고친 글의 지금 내용
   hasMore: boolean;
 }
 
@@ -34,6 +35,9 @@ export class QueueFeeder {
   repeatEnabled = false;
   /** 마지막으로 서버에서 받은 유효성 결과 (화면에 떠 있는 항목 중 숨김 처리된 것 제거용) */
   onInvalid: ((validSeqs: Set<number>, checked: number[]) => void) | null = null;
+
+  /** 화면에 떠 있는 항목 중 성도가 고친 글을 바꿔 보여 주기용 */
+  onUpdated: ((updated: Map<number, QueueItem>) => void) | null = null;
 
   constructor(
     readonly kind: 'prayer' | 'chat',
@@ -122,7 +126,7 @@ export class QueueFeeder {
   private async doLoadFresh(): Promise<void> {
     try {
       const onScreen = this.getOnScreenSeqs();
-      const check = Array.from(new Set([...onScreen, ...this.replay.map((i) => i.seq), ...this.fresh.map((i) => i.seq)])).slice(0, 300);
+      const check = Array.from(new Set([...onScreen, ...this.replay.map((i) => i.seq), ...this.repeatList.map((i) => i.seq), ...this.fresh.map((i) => i.seq)])).slice(0, 300);
       const qs = new URLSearchParams({ kind: this.kind, after: String(this.freshAfter), limit: '50' });
       if (check.length) qs.set('check', check.join(','));
       const res = await fetch(`/api/display/queue?${qs}`, { cache: 'no-store' });
@@ -133,6 +137,13 @@ export class QueueFeeder {
       this.fresh = this.fresh.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
       this.replay = this.replay.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
       this.repeatList = this.repeatList.filter((i) => !check.includes(i.seq) || valid.has(i.seq));
+      const updated = new Map((data.updated ?? []).map((i) => [i.seq, i]));
+      if (updated.size) {
+        const apply = (i: QueueItem) => (updated.has(i.seq) ? { ...i, ...updated.get(i.seq) } : i);
+        this.fresh = this.fresh.map(apply);
+        this.replay = this.replay.map(apply);
+        this.repeatList = this.repeatList.map(apply);
+      }
       for (const item of data.items) {
         if (item.seq > this.freshAfter) {
           this.fresh.push(item);
@@ -141,6 +152,7 @@ export class QueueFeeder {
       }
       this.hasMore = data.hasMore;
       if (check.length && this.onInvalid) this.onInvalid(valid, check);
+      if (updated.size && this.onUpdated) this.onUpdated(updated);
     } catch {
       // 다음 신호/백업 폴링 때 재시도
     }

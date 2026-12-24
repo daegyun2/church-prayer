@@ -14,7 +14,7 @@ export interface AdminItem {
   flagged: boolean;
   flag_reasons: string[];
   created_at: string;
-  edited_at?: string | null; // 기도만: 성도가 승인 전에 고친 시각 (2026-12-24)
+  edited_at?: string | null; // 기도만: 성도가 고친 시각 (2026-12-24)
   edit_count?: number; // 기도만: 고친 횟수 = 관리자가 본 버전. 승인할 때 함께 보내 그 사이 고쳐진 글은 서버가 거절
 }
 

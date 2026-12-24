@@ -2,6 +2,7 @@
 
 // 나의 기도 순서: Supabase GET /rpc/get_my_prayers (Vercel 미경유)
 // - 15초 ± 1초. 이 폰에 보낸 기도가 있고, 그중 아직 '끝나지 않은'(승인 대기·송출 대기) 것이 있을 때만
+// - refreshKey가 바뀌면(기도를 고친 뒤) 끝난 기도라도 다시 확인
 // - 화면이 안 보이면 멈추고, 다시 보이면 즉시 1회. 전부 송출됨·비공개·숨김이면 더 묻지 않음
 
 import { useEffect, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ const POLL_MS = 15_000;
 const JITTER_MS = 1000;
 const FINAL = new Set(['displayed', 'private', 'hidden']);
 
-export function useMyPrayerStatus(deviceId: string, prayers: MyPrayer[]): MyPrayersResult | null {
+export function useMyPrayerStatus(deviceId: string, prayers: MyPrayer[], refreshKey = 0): MyPrayersResult | null {
   const [result, setResult] = useState<MyPrayersResult | null>(null);
   const resultRef = useRef<MyPrayersResult | null>(null);
   // 서버 번호가 있는 기도만 확인 대상 (번호가 없으면 아직 미전송함에 있음)
@@ -65,7 +66,7 @@ export function useMyPrayerStatus(deviceId: string, prayers: MyPrayer[]): MyPray
       if (timer) clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [deviceId, seqKey]);
+  }, [deviceId, seqKey, refreshKey]);
 
   return result;
 }

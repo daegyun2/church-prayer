@@ -15,7 +15,7 @@ interface EditResult {
   max_len?: number;
 }
 
-/** 내 기도 고치기: 승인 대기일 때만 (서버 edit_prayer가 확인). 고친 뒤에도 승인 대기 */
+/** 내 기도 고치기: 화면에 나온 뒤에도 가능, 숨김·삭제된 글만 거절 (서버 edit_prayer가 확인). status가 pending이면 담당자 확인 대기 */
 export async function POST(request: NextRequest) {
   if (!isSameOriginRequest(request)) return jsonError('bad_origin', 403);
   const body = await readJsonBody(request);

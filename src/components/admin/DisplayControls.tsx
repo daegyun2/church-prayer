@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import type { DisplayMode, EventSettings } from '@/types/db';
 import { Btn, OnOff, Panel, Stepper } from '@/components/admin/ui';
 
@@ -22,18 +21,8 @@ export function DisplayControls({
   busy: boolean;
 }) {
   const s = settings;
-  const [askAuto, setAskAuto] = useState(false);
   return (
     <div className="flex flex-col gap-4">
-      {askAuto && (
-        <ConfirmAutoDialog
-          onCancel={() => setAskAuto(false)}
-          onConfirm={() => {
-            setAskAuto(false);
-            onPatch({ prayer_moderation: 'auto' });
-          }}
-        />
-      )}
       <Panel title="LED 화면 모드">
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {MODES.map((m) => {
@@ -67,8 +56,12 @@ export function DisplayControls({
             disabled={busy}
             onChange={(v) => {
               if (v === (s.prayer_moderation === 'approval')) return;
-              if (v) onPatch({ prayer_moderation: 'approval' });
-              else setAskAuto(true);
+              onPatch(
+                { prayer_moderation: v ? 'approval' : 'auto' },
+                v
+                  ? '기도제목을 승인 후 송출로 바꿀까요?\n(담당자가 하나씩 승인해야 LED에 나옵니다)'
+                  : '기도제목을 자동 송출로 바꿀까요?\n(이미 승인 대기 중인 글은 직접 승인해야 합니다)'
+              );
             }}
           />
           <OnOff
@@ -83,11 +76,9 @@ export function DisplayControls({
             }}
           />
         </div>
-        {s.prayer_moderation === 'auto' && (
-          <p className="mt-2 rounded-ui border border-amber-500 bg-amber-50 px-3 py-2 text-[15px] font-semibold text-amber-900">
-            ⚠ 기도제목 자동 송출 중: 승인 없이 바로 LED에 나갑니다.
-          </p>
-        )}
+        <p className="mt-2 text-[15px] text-ink-sub">
+          자동 송출에서도 금칙어나 전화번호 같은 개인정보가 있는 글은 승인 대기에 남습니다.
+        </p>
       </Panel>
 
       <Panel title="접수">
@@ -160,54 +151,6 @@ export function DisplayControls({
         <p className="mt-2 text-[14px] text-ink-sub">서버가 느려지면 먼저 이것을 끄세요. 공감('함께 기도합니다') 버튼은 2026-12-24에 뺐습니다.</p>
       </Panel>
 
-    </div>
-  );
-}
-
-/** 기도제목 자동 송출 전환 확인 창. 기본 초점은 '취소' (실수로 두 번 바뀐 일이 있어 브라우저 기본 확인 창 대신 사용) */
-function ConfirmAutoDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    cancelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onCancel}>
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="auto-title"
-        aria-describedby="auto-desc"
-        className="w-full max-w-md rounded-ui border-2 border-amber-500 bg-white p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="auto-title" className="text-[20px] font-bold text-amber-900">⚠ 기도제목을 자동 송출로 바꿀까요?</h2>
-        <p id="auto-desc" className="mt-3 text-[17px] leading-relaxed text-ink">
-          <b>확인 안 된 기도가 바로 LED에 나갑니다. 바꿀까요?</b>
-        </p>
-        <p className="mt-2 text-[15px] text-ink-sub">
-          금칙어·개인정보가 감지된 글만 승인 대기로 남습니다. 이미 승인 대기 중인 글은 직접 승인해야 합니다.
-        </p>
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            className="min-h-[52px] rounded-ui bg-accent text-[17px] font-bold text-accent-fg"
-          >
-            취소 (승인 후 송출 유지)
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="min-h-[52px] rounded-ui border-2 border-amber-600 bg-white text-[17px] font-bold text-amber-800"
-          >
-            자동 송출로 바꾸기
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
