@@ -125,7 +125,7 @@ export function MemberApp() {
         </p>
       )}
 
-      {/* 2026-12-24: 탭 없이 한 화면. ① 기도 쓰기(보낸 뒤에는 내 기도) ② 함께 기도해요 ③ 응원 댓글 */}
+      {/* 2026-12-24: 탭 없이 한 화면. ① 기도 쓰기(보낸 뒤에는 내 기도) ② 응원 댓글 ③ 함께 기도해요(목록이 길어지므로 맨 아래) */}
       <PrayerComposer
         deviceId={deviceId}
         name={name}
@@ -141,8 +141,6 @@ export function MemberApp() {
           <span aria-hidden="true" className="text-label-lg font-bold text-accent">→</span>
         </a>
       )}
-      {/* 함께 기도해요(읽기만): 기도 접수 중이고 관리자 '함께 기도해요 목록'이 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
-      {info?.prayer_open && info.amen_enabled !== false && <PrayerWall eventId={info.event_id ?? null} />}
       <ChatPanel
         eventId={info?.event_id ?? null}
         deviceId={deviceId}
@@ -151,6 +149,8 @@ export function MemberApp() {
         maxLen={info?.chat_max_len ?? 100}
         onNeedConsent={needConsent}
       />
+      {/* 함께 기도해요(읽기만): 기도 접수 중이고 관리자 '함께 기도해요 목록'이 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
+      {info?.prayer_open && info.amen_enabled !== false && <PrayerWall eventId={info.event_id ?? null} />}
       {cardPrayer && <PrayerCardSheet prayer={cardPrayer} name={name} info={info ?? null} onClose={() => setCardPrayer(null)} />}
 
       {toast && (
