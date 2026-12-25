@@ -88,7 +88,7 @@ details > summary::-webkit-details-marker {
   70% { opacity: 1; }
   100% { transform: translateY(-340px); opacity: 0; }
 }
-.led-climb { animation: led-climb 8s linear both; } /* 같은 속도로 올라야 알약끼리 겹치지 않음 */
+.led-climb { animation: led-climb 10s linear both; } /* 같은 속도로 올라야 알약끼리 겹치지 않음 */
 @media (prefers-reduced-motion: reduce) {
   .led-tree-layer { transition: none; }
   .led-twinkle, .led-climb, .led-fade { animation: none; }
