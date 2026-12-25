@@ -1,11 +1,11 @@
 'use client';
 
 // 본당 LED 송출 화면 (CLAUDE.md 5-2, 2026-12-24 그림 나무 개편: docs/design/led-live-reference.html · led-guide-reference.html)
-// 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(기도 카드 2×2 + 오른쪽 나무 + 떠오르는 응원 댓글)
+// 모드: guide(접속 안내: 나무 가운데, 불빛 없음) | live(위로 흐르는 기도 카드 4줄 + 오른쪽 나무 + 떠오르는 응원 댓글)
 //       | closing(마무리: 나무 가운데, 불빛 전부)
 // - 나무 그림(TreeScene)은 모드가 바뀌어도 계속 떠 있고 위치만 옮긴다 → 접속 안내 → 실시간 전환 때 오른쪽으로 부드럽게 이동하며 불빛이 켜짐
-// - 기도제목: 카드 4장씩 pageSec초마다, 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
-// - 응원 댓글: 온 순서대로 하나씩, 밀리면 같은 글은 묶음
+// - 기도제목: 세로 4줄이 위로 계속 흐름(4장에 pageSec초), 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
+// - 응원 댓글: 온 순서대로 하나씩 (밀리면 기다렸다가 나옴)
 // - 기도의 나무: 접수된 기도 1건 = 불빛 1개 (counts.lit: 승인 대기 + 승인, 숨김·삭제 제외)
 
 import { tabTitle } from '@/lib/eventText';
@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatRise } from '@/components/display/ChatRise';
 import { ClosingOverlay, GuideOverlay, LiveOverlay, glowPreview, treePreview } from '@/components/display/DisplayScreens';
 import { glowProgress } from '@/components/display/TreeGlow';
-import { PrayerGrid } from '@/components/display/PrayerGrid';
+import { PrayerFlow } from '@/components/display/PrayerFlow';
 import { Stage } from '@/components/display/Stage';
 import { TreeScene } from '@/components/display/TreeScene';
 import { LIGHTS, TREE_VIEWS } from '@/lib/display/treeLights';
@@ -31,8 +31,8 @@ const SAFETY_RELOAD_MS = 15_000;
 const GRID_X = 56;
 // 2026-12-24: 카드 묶음 아래 여백(66px)을 위쪽 숫자와의 간격과 비슷하게 → 화면 아래가 비어 보이지 않게
 const GRID_Y = 200;
-const GRID_H = 814; // 카드 2줄 × 395 + 간격 24
-const LIVE_GRID_W = 884; // 카드 한 장 430
+const GRID_H = 814; // 카드 4줄 × 187 + 간격 22
+const LIVE_GRID_W = 884;
 
 async function fetchState(): Promise<DisplayState | null> {
   try {
@@ -206,7 +206,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
           <>
             <LiveOverlay state={state} lit={counted} />
             <div className="absolute" style={{ left: GRID_X, top: GRID_Y }}>
-              <PrayerGrid
+              <PrayerFlow
                 feeder={prayerFeeder}
                 playing={s.prayer_playing}
                 pageSec={s.prayer_page_sec}

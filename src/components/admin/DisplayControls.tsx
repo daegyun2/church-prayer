@@ -9,7 +9,31 @@ const MODES: { value: DisplayMode; label: string; desc: string }[] = [
   { value: 'closing', label: '마무리', desc: '참여 인원·마무리 인사' },
 ];
 
-/** 송출 제어: LED 모드, 송출 방식, 접수 시작/마감, 재생/일시정지, 카드 넘김, 함께 기도해요 목록(맨 아래, 송출 방식과 떨어뜨림) */
+const SPEEDS = [
+  { label: '느리게', sec: 20 },
+  { label: '보통', sec: 12 },
+  { label: '빠르게', sec: 8 },
+];
+
+/** 기도 카드가 위로 올라가는 속도 (값 = 카드 4장이 올라가는 시간) */
+function FlowSpeed({ value, busy, onChange }: { value: number; busy: boolean; onChange: (v: number) => void }) {
+  return (
+    <div>
+      <div className="mb-1 text-[15px] font-semibold text-ink-sub">기도 카드 올라가는 속도</div>
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        {SPEEDS.map((p) => (
+          <Btn key={p.sec} variant={value === p.sec ? 'primary' : 'outline'} aria-pressed={value === p.sec} disabled={busy} className="px-1" onClick={() => value !== p.sec && onChange(p.sec)}>
+            {p.label}
+          </Btn>
+        ))}
+      </div>
+      <Stepper label="직접 맞추기: 4장이 올라가는 시간" value={value} step={1} min={4} max={60} unit="초" onChange={onChange} />
+      <p className="mt-2 text-[14px] text-ink-sub">숫자가 클수록 천천히 올라갑니다. 지금 속도면 기도 100개에 약 {Math.max(1, Math.round((25 * value) / 60))}분</p>
+    </div>
+  );
+}
+
+/** 송출 제어: LED 모드, 송출 방식, 접수 시작/마감, 재생/일시정지, 기도 카드 올라가는 속도, 함께 기도해요 목록(맨 아래, 송출 방식과 떨어뜨림) */
 export function DisplayControls({
   settings,
   onPatch,
@@ -117,7 +141,7 @@ export function DisplayControls({
           <div className="flex flex-col gap-3">
             <OnOff label="기도제목 송출" value={s.prayer_playing} onLabel="재생" offLabel="일시정지" disabled={busy} onChange={(v) => onPatch({ prayer_playing: v })} />
             <OnOff label="기도제목 반복 송출" value={s.prayer_repeat} onLabel="반복" offLabel="한 번만" disabled={busy} onChange={(v) => onPatch({ prayer_repeat: v })} />
-            <Stepper label="카드 넘김 (4장씩)" value={s.prayer_page_sec} step={1} min={3} max={30} unit="초" onChange={(v) => onPatch({ prayer_page_sec: v })} />
+            <FlowSpeed value={s.prayer_page_sec} busy={busy} onChange={(v) => onPatch({ prayer_page_sec: v })} />
           </div>
           <div className="flex flex-col gap-3">
             <OnOff label="채팅 송출" value={s.chat_playing} onLabel="재생" offLabel="일시정지" disabled={busy} onChange={(v) => onPatch({ chat_playing: v })} />

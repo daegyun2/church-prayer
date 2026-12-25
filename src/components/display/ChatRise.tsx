@@ -2,7 +2,7 @@
 
 // 응원 댓글 (2026-12-24, 기준 docs/design/led-live-reference.html)
 // 박스 없이 '이름 + 글' 알약이 나무 아래에서 위로 하나씩 차례로 올라가다 사라진다.
-// 온 순서대로 건너뛰지 않고, 동시에 최대 MAX개. 밀리면 같은 글은 "김은혜 외 3명 아멘🙏"처럼 한 알약으로 묶는다(ChatTail).
+// 온 순서대로 건너뛰지 않고, 동시에 최대 MAX개. 밀리면 기다렸다가 차례대로 나온다.
 
 import { MutableRefObject, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CHAT_FIRST, type ChatTail } from '@/lib/display/chatTail';
@@ -17,14 +17,11 @@ const MAX_W = 760;
 const RIGHT_LIMIT = 1890;
 
 interface Pill {
-  /** 보통 1개. 묶인 알약이면 같은 글을 쓴 사람 수만큼 */
-  items: QueueItem[];
+  item: QueueItem;
   x: number;
   y: number;
   born: number;
 }
-
-const pillName = (items: QueueItem[]) => (items.length > 1 ? `${items[0].name} 외 ${items.length - 1}명` : items[0].name);
 
 function estimateWidth(name: string, content: string) {
   return Math.min(MAX_W, 40 + name.length * 22 + 12 + content.length * 30);
@@ -50,7 +47,7 @@ function ChatRiseImpl({
 
   useLayoutEffect(() => {
     pillsRef.current = pills;
-    seqsRef.current = pills.flatMap((p) => p.items.map((i) => i.seq));
+    seqsRef.current = pills.map((p) => p.item.seq);
   }, [pills, seqsRef]);
 
   useEffect(() => {
@@ -61,17 +58,17 @@ function ChatRiseImpl({
       let changed = alive.length !== pillsRef.current.length;
       const p = propsRef.current;
       if (p.playing && alive.length < MAX && now - lastSpawn.current >= GAP_MS) {
-        const items = tail.next();
-        if (items.length) {
+        const item = tail.next();
+        if (item) {
           // 최근 두 번 쓴 자리는 피해서
           const lanes = LANES.map((_, i) => i).filter((i) => !lastLane.current.includes(i));
           const lane = lanes[Math.floor(Math.random() * lanes.length)];
           lastLane.current = [...lastLane.current, lane].slice(-2);
-          const w = estimateWidth(pillName(items), items[0].content);
+          const w = estimateWidth(item.name, item.content);
           const x = Math.min(LANES[lane] + Math.round(Math.random() * 40 - 20), RIGHT_LIMIT - w);
-          alive.push({ items, x, y: START_Y, born: now });
+          alive.push({ item, x, y: START_Y, born: now });
           lastSpawn.current = now;
-          p.onShown(Math.max(...items.map((i) => i.seq)));
+          p.onShown(item.seq);
           changed = true;
         }
       }
@@ -85,14 +82,8 @@ function ChatRiseImpl({
     tail.onInvalid = (valid, checked) => {
       const checkedSet = new Set(checked);
       setPills((cur) => {
-        let changed = false;
-        const keep = cur.flatMap((r) => {
-          const items = r.items.filter((i) => !checkedSet.has(i.seq) || valid.has(i.seq));
-          if (items.length === r.items.length) return [r];
-          changed = true;
-          return items.length ? [{ ...r, items }] : [];
-        });
-        return changed ? keep : cur;
+        const keep = cur.filter((r) => !checkedSet.has(r.item.seq) || valid.has(r.item.seq));
+        return keep.length === cur.length ? cur : keep;
       });
     };
     return () => {
@@ -104,13 +95,13 @@ function ChatRiseImpl({
     <div aria-live="off" className="pointer-events-none absolute inset-0">
       {pills.map((p) => (
         <div
-          key={`${p.items[0].content}|${p.born}`}
+          key={p.item.seq}
           className="led-climb absolute flex items-baseline gap-3 rounded-[28px] bg-[rgba(10,8,26,0.5)] px-5 py-2"
           style={{ left: p.x, top: p.y, maxWidth: MAX_W, textShadow: '0 0 12px rgba(6,5,16,0.95)', animationDuration: `${LIFE_MS}ms` }}
         >
-          <span className="shrink-0 whitespace-nowrap text-[22px] font-bold text-[#F2C76B]">{pillName(p.items)}</span>
+          <span className="shrink-0 whitespace-nowrap text-[22px] font-bold text-[#F2C76B]">{p.item.name}</span>
           <span className="led-emoji text-[30px] font-bold leading-snug text-[#F7F2FF]" style={{ wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>
-            {p.items[0].content}
+            {p.item.content}
           </span>
         </div>
       ))}

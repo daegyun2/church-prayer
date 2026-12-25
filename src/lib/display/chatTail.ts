@@ -1,7 +1,7 @@
 'use client';
 
-// LED 응원댓글: 온 순서대로 하나씩, 건너뛰지 않음 (2026-12-25 사용자 요청. 이전: 최신 6개만)
-// - 밀리면(MERGE_FROM개 넘게 대기) 기다리는 것 중 글이 똑같은 댓글을 한 알약으로 묶는다 → 모두 담기면서 오래 밀리지 않음
+// LED 응원댓글: 온 순서대로 하나씩, 건너뛰거나 묶지 않음 (2026-12-25 사용자 요청. 이전: 최신 6개만)
+// - 밀리면 대기했다가 차례대로 나온다
 // - 처음 켜거나 다른 화면에서 돌아오면 최신 CHAT_FIRST개부터 (지난 댓글을 다 틀지는 않게)
 
 import type { QueueItem } from '@/types/display';
@@ -14,9 +14,8 @@ interface QueueResponse {
 
 export const CHAT_FIRST = 6;
 const CHAT_BATCH = 100; // 서버가 한 번에 주는 최대
-const CHAT_KEEP = 250; // 대기 안전 상한
+const CHAT_KEEP = 1000; // 대기 안전 상한
 const CHECK_MAX = 300; // 서버가 한 번에 확인하는 최대
-const MERGE_FROM = 4;
 
 export class ChatTail {
   private lastSeq = 0;
@@ -32,15 +31,8 @@ export class ChatTail {
     return this.pending.length;
   }
 
-  /** 가장 먼저 온 댓글. 밀려 있으면 기다리는 것 중 같은 글도 함께 (한 알약으로 묶음) */
-  next(): QueueItem[] {
-    const first = this.pending[0];
-    if (!first) return [];
-    if (this.pending.length <= MERGE_FROM) return [this.pending.shift()!];
-    const key = first.content.trim();
-    const same = this.pending.filter((i) => i.content.trim() === key);
-    this.pending = this.pending.filter((i) => i.content.trim() !== key);
-    return same;
+  next(): QueueItem | null {
+    return this.pending.shift() ?? null;
   }
 
   /** 대기 중인 것을 최신 n개만 남긴다 */

@@ -40,10 +40,10 @@ function saveDraft(text: string) {
   writeStorage(STORAGE_KEYS.prayerDraft, text ? text : null);
 }
 
-/** 한 화면 카드 수 (2026-12-24: LED는 언제나 4장씩 넘김) */
+/** page_sec = LED에서 카드 4장이 올라가는 시간 */
 const CARDS_PER_PAGE = 4;
 
-/** 내 순서 예상: ⌈(앞 N개 + 내 것) ÷ 4장⌉ × 넘김 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
+/** 내 순서 예상: ⌈(앞 N개 + 내 것) ÷ 4장⌉ × 4장이 올라가는 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
 export function waitText(ahead: number, pageSec: number, perPage: number = CARDS_PER_PAGE): string {
   if (ahead <= 0) return '곧 화면에 나와요';
   const pages = Math.ceil((ahead + 1) / Math.max(1, perPage));
