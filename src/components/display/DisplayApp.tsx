@@ -5,7 +5,7 @@
 //       | closing(마무리: 나무 가운데, 불빛 전부)
 // - 나무 그림(TreeScene)은 모드가 바뀌어도 계속 떠 있고 위치만 옮긴다 → 접속 안내 → 실시간 전환 때 오른쪽으로 부드럽게 이동하며 불빛이 켜짐
 // - 기도제목: 세로 4줄이 위로 계속 흐름(4장에 pageSec초), 승인 순서대로 전부 (이어서 송출·반복 규칙 그대로)
-// - 응원 댓글: 온 순서대로 하나씩 (밀리면 기다렸다가 나옴)
+// - 응원 댓글: 온 순서대로 하나씩 (밀리면 기다렸다가 빠짐없이, 새로고침해도 이어서)
 // - 기도의 나무: 접수된 기도 1건 = 불빛 1개 (counts.lit: 승인 대기 + 승인, 숨김·삭제 제외)
 
 import { tabTitle } from '@/lib/eventText';
@@ -94,7 +94,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
     () => new QueueFeeder('prayer', initial.prayer_cursor, () => prayerOnScreen.current, initial.prayer_resume ?? null),
     [initial.prayer_cursor, initial.prayer_resume]
   );
-  const chatTail = useMemo(() => new ChatTail(() => chatOnScreen.current), []);
+  const chatTail = useMemo(() => new ChatTail(() => chatOnScreen.current, initial.chat_cursor), [initial.chat_cursor]);
 
   useEffect(() => {
     prayerFeeder.setRepeat(s.prayer_repeat);

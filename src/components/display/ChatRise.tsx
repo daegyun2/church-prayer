@@ -2,10 +2,11 @@
 
 // 응원 댓글 (2026-12-24, 기준 docs/design/led-live-reference.html)
 // 박스 없이 '이름 + 글' 알약이 나무 아래에서 위로 하나씩 차례로 올라가다 사라진다.
-// 온 순서대로 건너뛰지 않고, 동시에 최대 MAX개. 밀리면 기다렸다가 차례대로 나온다.
+// 온 순서대로 건너뛰지 않고, 동시에 최대 MAX개. 밀리면 기다렸다가 빠짐없이 차례대로 나온다.
+// 끝까지 올라간 댓글만 송출 완료로 보고한다 → 도중에 새로고침하면 그 댓글부터 다시 나온다.
 
 import { MutableRefObject, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CHAT_FIRST, type ChatTail } from '@/lib/display/chatTail';
+import type { ChatTail } from '@/lib/display/chatTail';
 import type { QueueItem } from '@/types/display';
 
 const MAX = 5;
@@ -51,10 +52,10 @@ function ChatRiseImpl({
   }, [pills, seqsRef]);
 
   useEffect(() => {
-    tail.trim(CHAT_FIRST); // 다른 화면에서 돌아오면 그동안 쌓인 것은 최신 몇 개만
     const t = setInterval(() => {
       const now = performance.now();
       const alive = pillsRef.current.filter((p) => now - p.born < LIFE_MS);
+      for (const d of pillsRef.current) if (now - d.born >= LIFE_MS) propsRef.current.onShown(d.item.seq);
       let changed = alive.length !== pillsRef.current.length;
       const p = propsRef.current;
       if (p.playing && alive.length < MAX && now - lastSpawn.current >= GAP_MS) {
@@ -68,14 +69,23 @@ function ChatRiseImpl({
           const x = Math.min(LANES[lane] + Math.round(Math.random() * 40 - 20), RIGHT_LIMIT - w);
           alive.push({ item, x, y: START_Y, born: now });
           lastSpawn.current = now;
-          p.onShown(item.seq);
           changed = true;
         }
       }
-      if (changed) setPills(alive);
+      if (changed) {
+        pillsRef.current = alive; // 다시 그리기 전에 다음 확인이 와도 어긋나지 않게
+        seqsRef.current = alive.map((a) => a.item.seq);
+        setPills(alive);
+      }
     }, 250);
-    return () => clearInterval(t);
-  }, [tail]);
+    return () => {
+      clearInterval(t);
+      // 다른 모드로 바뀌거나 채팅창을 끄면 올라가던 댓글을 되돌려 놓아, 돌아왔을 때 그 댓글부터 이어진다
+      tail.pushFront(pillsRef.current.map((p) => p.item));
+      pillsRef.current = [];
+      seqsRef.current = [];
+    };
+  }, [tail, seqsRef]);
 
   // 숨김·삭제된 댓글은 바로 뺀다
   useEffect(() => {

@@ -401,7 +401,7 @@ function editPrayer(id) {
     JSON.stringify({
       participantId: id,
       seq: mySeqs[0],
-      content: `부하 테스트 기도제목입니다. VU ${__VU}. (고침)\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
+      content: `부하 테스트 기도제목입니다. VU ${__VU}.\n가족의 건강과 새해의 평안을 위해 기도합니다.`,
       namePublic: true,
       contentPublic: true,
     }),
