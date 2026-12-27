@@ -1,6 +1,8 @@
 'use client';
 
 import type { DisplayMode, EventSettings } from '@/types/db';
+import { DemoPanel } from '@/components/admin/DemoPanel';
+import type { Demo } from '@/components/admin/useDemo';
 import { Btn, OnOff, Panel, Stepper } from '@/components/admin/ui';
 
 const MODES: { value: DisplayMode; label: string; desc: string }[] = [
@@ -38,10 +40,12 @@ export function DisplayControls({
   settings,
   onPatch,
   busy,
+  demo,
 }: {
   settings: EventSettings;
   onPatch: (patch: Partial<EventSettings>, confirmText?: string) => void;
   busy: boolean;
+  demo: Demo;
 }) {
   const s = settings;
   return (
@@ -167,6 +171,7 @@ export function DisplayControls({
         <p className="mt-2 text-[14px] text-ink-sub">서버가 느려지면 먼저 이것을 끄세요.</p>
       </Panel>
 
+      <DemoPanel demo={demo} />
     </div>
   );
 }

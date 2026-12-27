@@ -25,6 +25,7 @@ import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
 const CURSOR_FLUSH_MS = 2000;
+const STATS_CACHE_MS = 10_000; // get_stats 캐시 시간
 const SAFETY_RELOAD_MS = 15_000;
 
 // 실시간 화면 배치 (1920×1080, 기준 led-live-reference)
@@ -124,7 +125,15 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
       counts: throttle(() => void refreshState(), 3000),
     };
   }, [prayerFeeder, chatTail]);
-  useEffect(() => () => Object.values(throttles).forEach((t) => t.cancel()), [throttles]);
+  // 서버 집계는 10초 캐시라 마지막 변경 직후에는 옛 숫자가 올 수 있다 → 잠잠해지면 한 번 더 읽어 숫자를 맞춘다
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      Object.values(throttles).forEach((t) => t.cancel());
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+    },
+    [throttles]
+  );
 
   const onSignal = useCallback(
     (id: 'prayers' | 'chats' | 'settings') => {
@@ -134,6 +143,8 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
       } else {
         throttles[id].call();
         throttles.counts.call();
+        if (settleTimer.current) clearTimeout(settleTimer.current);
+        settleTimer.current = setTimeout(() => throttles.counts.call(), STATS_CACHE_MS + 1000);
       }
     },
     [throttles]

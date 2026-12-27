@@ -11,6 +11,7 @@ import { LoginForm } from '@/components/admin/LoginForm';
 import { SettingsPanel } from '@/components/admin/SettingsPanel';
 import { StatsBar } from '@/components/admin/StatsBar';
 import { Btn } from '@/components/admin/ui';
+import { useDemo } from '@/components/admin/useDemo';
 import { LogoMark } from '@/components/member/icons';
 import { SESSION_EXPIRED_EVENT, adminFetch } from '@/lib/admin/api';
 import { throttle } from '@/lib/display/throttle';
@@ -44,6 +45,7 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
   const [itemsKey, setItemsKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const demo = useDemo(); // 탭을 옮겨도 시연이 이어지게 여기서 관리
 
   const loadEvent = useCallback(async () => {
     try {
@@ -189,6 +191,18 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
             </button>
           </div>
         )}
+        {demo.run && (
+          <div className="mx-auto max-w-6xl px-4 pb-2">
+            <div className="flex min-h-[48px] items-center justify-between gap-2 rounded-ui border border-amber-500 bg-amber-100 pl-3 text-[15px] font-bold text-amber-900">
+              <span>
+                시연 중: 기도 {demo.run.done} / {demo.run.total}
+              </span>
+              <Btn variant="danger" onClick={demo.stop}>
+                멈춤
+              </Btn>
+            </div>
+          </div>
+        )}
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 pb-2" role="tablist">
           {tabs.map((t) => (
             <button
@@ -212,7 +226,7 @@ function AdminMain({ onLogout }: { onLogout: () => void }) {
         {!event ? (
           <p className="py-10 text-center text-ink-sub">불러오는 중…</p>
         ) : tab === 'control' ? (
-          <DisplayControls settings={event.settings} onPatch={patch} busy={busy} />
+          <DisplayControls settings={event.settings} onPatch={patch} busy={busy} demo={demo} />
         ) : tab === 'queue' ? (
           <ApprovalQueue refreshKey={itemsKey} stats={stats} onChanged={() => void loadStats()} />
         ) : tab === 'list' ? (
