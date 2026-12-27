@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { QrSvg } from '@/components/display/QrSvg';
-import { churchName, eventTitle, yearEvent } from '@/lib/eventText';
+import { eventTitle, yearEvent } from '@/lib/eventText';
 import type { DisplayState } from '@/types/display';
 
 export const GOLD = '#F2C76B';
@@ -74,7 +74,7 @@ function Slogan({ state }: { state: DisplayState }) {
   );
 }
 
-/** 접속 안내: 위 가운데 행사·제목, 왼쪽 아래 표어·교회, 오른쪽 아래 큰 QR */
+/** 접속 안내: 위 가운데 행사·제목, 왼쪽 아래 표어(교회 이름은 표어 머리말에), 오른쪽 아래 큰 QR */
 export function GuideOverlay({ state }: { state: DisplayState }) {
   const url = useJoinUrl();
   return (
@@ -84,10 +84,9 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
         <GlowTitle text={eventTitle(state)} size={96} />
       </div>
 
-      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 790 }}>
+      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 830 }}>
         {state.settings.slogan_label && <p className="m-0 text-[26px] font-medium tracking-[0.08em] text-[#C8BFE4]">{state.settings.slogan_label}</p>}
         {state.slogan && <Slogan state={state} />}
-        <p className="m-0 mt-2 text-[28px] font-bold text-[#E6DFF5]">{churchName(state)}</p>
       </div>
 
       {/* QR 상자가 나무 그림 오른쪽 아래의 생성 도구 표시(✦, 무대 약 x 1806~1874, y 966~1034)를 가린다 */}
