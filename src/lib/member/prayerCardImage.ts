@@ -1,6 +1,7 @@
 // 나의 기도카드 이미지 (E) — 폰 브라우저 안에서 canvas로 그린다 (서버 요청 없음)
 // 세로 1170×2532 (아이폰 잠금화면 비율). 위쪽 35%는 잠금화면 시계 자리로 비운다 (하늘·별만)
-// 구성: 2027 표어 → "나의 기도제목" → 내 기도 (자동 줄바꿈·글자 크기 조절) → 기도 문구 → 빛나는 기도의 나무
+// 구성: 2027 표어 → "나의 기도제목" → 내 기도 (자동 줄바꿈·글자 크기 조절) → 빛나는 기도의 나무
+// 이름·기도 문구·맨 아래 제목과 교회 이름은 넣지 않는다 (2026-12-27 사용자 요청)
 // 나무는 LED와 같은 그림(2026-12-24 새 그림 세트): public/brand/tree-card.jpg = 기본 그림에 줄기 빛과 전구를 모두 켠 그림의
 //   가운데(수관 양 끝·뿌리 포함)를 카드 폭으로 줄인 것. scripts/tree-assets.mjs가 만든다(나무를 가득 채운 기도)
 // 저장 버튼을 누를 때만 불러온다 (dynamic import) → 성도 페이지 첫 로딩 크기에 영향 없음
@@ -22,13 +23,10 @@ let SANS = FALLBACK_SANS;
 
 export interface CardImageInput {
   content: string;
-  name: string | null; // 실명이면 이름, 익명이면 null
   sloganLabel: string; // 2027년 표어
   slogan: string; // 복음의 능력이 나타나는 교회!
   sloganHighlight: string; // 복음의 능력
   sloganVerse: string; // (롬 1:16)
-  title: string; // 복음의 빛, 기도의 빛
-  footer: string; // 교회 이름
 }
 
 function rng(seed: number) {
@@ -224,9 +222,9 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
 
   // 글자 크기: 64px부터 줄여 가며 패널 안에 들어가는 크기 (최소 30px, 그래도 넘치면 패널을 아래로 늘림)
   const headH = 130; // "나의 기도제목" + 구분선
-  const prayerLineH = 90; // 기도 문구
-  const nameH = d.name ? 70 : 0;
-  const maxTextH = panelBottomMax - panelTop - headH - prayerLineH - nameH - 110;
+  const padTop = 40; // 구분선 아래
+  const padBottom = 50;
+  const maxTextH = panelBottomMax - panelTop - headH - padTop - padBottom;
   let size = 64;
   let lines: string[] = [];
   for (; size >= 30; size -= 2) {
@@ -238,7 +236,7 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
   ctx.font = `500 ${size}px ${SANS}`;
   lines = wrap(ctx, d.content, innerW);
   const textH = lines.length * size * 1.5;
-  const panelH = headH + textH + nameH + prayerLineH + 110;
+  const panelH = headH + padTop + textH + padBottom;
 
   ctx.save();
   roundRect(ctx, panelX, panelTop, panelW, panelH, 44);
@@ -262,7 +260,7 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
   ctx.fillRect(panelX + 80, panelTop + 124, panelW - 160, 3);
 
   // 기도 내용
-  y = panelTop + headH + 40;
+  y = panelTop + headH + padTop;
   ctx.font = `500 ${size}px ${SANS}`;
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = lines.length <= 3 ? 'center' : 'left';
@@ -271,23 +269,6 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
     ctx.fillText(line, tx, y + size);
     y += size * 1.5;
   }
-  if (d.name) {
-    ctx.textAlign = 'right';
-    ctx.font = `700 40px ${SANS}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillText(`— ${d.name}`, panelX + panelW - 60, y + 56);
-    y += nameH;
-  }
-  ctx.textAlign = 'center';
-  ctx.font = `600 36px ${SANS}`;
-  ctx.fillStyle = 'rgba(255, 230, 170, 0.92)';
-  ctx.fillText('주님, 이 기도를 기억해 주시고 응답하여 주옵소서.', CARD_W / 2, y + 80);
-
-  // 맨 아래: 제목 · 교회 이름
-  ctx.font = `700 34px ${SANS}`;
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.fillText([d.title, d.footer].filter(Boolean).join('  ·  '), CARD_W / 2, CARD_H - 46);
-
   return await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/png')
   );

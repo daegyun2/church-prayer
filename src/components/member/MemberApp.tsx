@@ -151,7 +151,7 @@ export function MemberApp() {
       />
       {/* 함께 기도해요(읽기만): 기도 접수 중이고 관리자 '함께 기도해요 목록'이 켜져 있을 때만 (마감하면 닫힘, 서버도 같은 기준) */}
       {info?.prayer_open && info.amen_enabled !== false && <PrayerWall eventId={info.event_id ?? null} />}
-      {cardPrayer && <PrayerCardSheet prayer={cardPrayer} name={name} info={info ?? null} onClose={() => setCardPrayer(null)} />}
+      {cardPrayer && <PrayerCardSheet prayer={cardPrayer} info={info ?? null} onClose={() => setCardPrayer(null)} />}
 
       {toast && (
         <div

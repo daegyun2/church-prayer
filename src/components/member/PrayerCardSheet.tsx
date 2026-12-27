@@ -16,12 +16,10 @@ function isIos() {
 
 export function PrayerCardSheet({
   prayer,
-  name,
   info,
   onClose,
 }: {
   prayer: MyPrayer;
-  name: string;
   info: PublicEventInfo | null;
   onClose: () => void;
 }) {
@@ -39,13 +37,10 @@ export function PrayerCardSheet({
         const { renderPrayerCard } = await import('@/lib/member/prayerCardImage');
         const b = await renderPrayerCard({
           content: prayer.content,
-          name: prayer.namePublic ? name : null,
           sloganLabel: info?.slogan_label ?? '',
           slogan: info?.slogan ?? '',
           sloganHighlight: info?.slogan_highlight ?? '',
           sloganVerse: info?.slogan_verse ?? '',
-          title: info?.title ?? '',
-          footer: info?.church_name ?? '',
         });
         if (cancelled) return;
         made = URL.createObjectURL(b);
@@ -59,7 +54,7 @@ export function PrayerCardSheet({
       cancelled = true;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [prayer, name, info]);
+  }, [prayer, info]);
 
   // 뒤 화면 스크롤 막기
   useEffect(() => {
