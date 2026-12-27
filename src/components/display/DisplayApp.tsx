@@ -112,7 +112,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
     return () => clearInterval(t);
   }, [prayerFeeder, chatTail]);
 
-  // 신호 → 재조회 (같은 종류는 0.7초에 1번으로 묶음, 접수 건수·나무는 3초에 1번)
+  // 신호 → 재조회 (같은 종류는 0.7초에 1번으로 묶음, 접수 건수·나무는 1초에 1번)
   const throttles = useMemo(() => {
     const refreshState = async () => {
       const next = await fetchState();
@@ -122,10 +122,10 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
       prayers: throttle(() => void prayerFeeder.loadFresh(), 700),
       chats: throttle(() => void chatTail.load(), 700),
       settings: throttle(() => void refreshState(), 500),
-      counts: throttle(() => void refreshState(), 3000),
+      counts: throttle(() => void refreshState(), 1000),
     };
   }, [prayerFeeder, chatTail]);
-  // 서버 집계는 10초 캐시라 마지막 변경 직후에는 옛 숫자가 올 수 있다 → 잠잠해지면 한 번 더 읽어 숫자를 맞춘다
+  // 불빛 수는 바로 세지만 참여 인원 등 나머지 집계는 10초 캐시라 마지막 변경 직후에는 옛 숫자가 올 수 있다 → 잠잠해지면 한 번 더 읽어 숫자를 맞춘다
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {

@@ -1,6 +1,5 @@
 import { NextRequest } from 'next/server';
-import { callRpc } from '@/lib/server/rpc';
-import { currentEventSlug } from '@/lib/server/eventSlug';
+import { loadDisplayState } from '@/lib/server/displayState';
 import { handleServerError, jsonError, jsonOk } from '@/lib/server/http';
 import { requireDisplay } from '@/lib/server/displayAuth';
 
@@ -11,7 +10,7 @@ export async function GET(request: NextRequest) {
   const denied = requireDisplay(request);
   if (denied) return denied;
   try {
-    const state = await callRpc<Record<string, unknown> | null>('get_display_state', { p_event_slug: currentEventSlug() });
+    const state = await loadDisplayState<Record<string, unknown>>();
     if (!state) return jsonError('event_not_found', 404);
     return jsonOk({ state });
   } catch (err) {

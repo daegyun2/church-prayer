@@ -16,7 +16,7 @@ import { GLOW_BOX, TREE_GLOW_DIST, TREE_GLOW_LAYER } from '@/lib/display/treeLig
 const SOFT = 0.03; // 드러나는 경계의 부드러운 폭 (진행률 단위)
 const FRONT = 0.05; // 맨 앞의 조금 더 밝은 띠
 const FRONT_LIFT = 0.3; // 맨 앞 밝기 (흰빛 쪽으로 30%)
-const FOLLOW_MS = 3000; // 접수 건수를 다시 읽는 간격(DisplayApp counts 3초)과 같게
+const FOLLOW_MS = 3000; // 접수 건수는 1초마다 오지만, 빛은 3초에 걸쳐 부드럽게 따라간다
 /** 진행률 1에서 맨 끝 가지까지 완전히 켜지도록 경계 폭만큼 더 간다 */
 const OVERSHOOT = 1 + SOFT + FRONT;
 const STEP_MS = 83;
