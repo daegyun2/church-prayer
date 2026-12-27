@@ -1,6 +1,7 @@
 'use client';
 
 import type { DisplayMode, EventSettings } from '@/types/db';
+import { ClearPrayersPanel } from '@/components/admin/ClearPrayersPanel';
 import { DemoPanel } from '@/components/admin/DemoPanel';
 import type { Demo } from '@/components/admin/useDemo';
 import { Btn, OnOff, Panel, Stepper } from '@/components/admin/ui';
@@ -172,6 +173,7 @@ export function DisplayControls({
       </Panel>
 
       <DemoPanel demo={demo} />
+      <ClearPrayersPanel disabled={!!demo.run || demo.clearing} onCleared={() => void demo.refresh()} />
     </div>
   );
 }
