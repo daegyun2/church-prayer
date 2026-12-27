@@ -11,7 +11,9 @@ import type { QueueItem } from '@/types/display';
 
 const MAX = 5;
 const LIFE_MS = 10_000; // 떠올라 사라지기까지
+const RISE = 340; // 올라가는 높이 (globals.css led-climb과 같게)
 const GAP_MS = 2200; // 새 알약 사이 최소 간격 (같은 속도로 오르므로 한 줄 알약은 위아래로 75px씩 떨어짐 → 겹치지 않음)
+const CLEAR_PX = 14; // 여러 줄 댓글은 이만큼 떨어질 때까지 다음 댓글이 기다린다
 const LANES = [1000, 1150, 1300, 1450, 1600]; // 시작 x (무대 px)
 const START_Y = 700; // 나무 아래쪽에서 출발
 const MAX_W = 760;
@@ -45,6 +47,7 @@ function ChatRiseImpl({
   propsRef.current = { playing, onShown };
   const lastLane = useRef<number[]>([]);
   const lastSpawn = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     pillsRef.current = pills;
@@ -58,7 +61,9 @@ function ChatRiseImpl({
       for (const d of pillsRef.current) if (now - d.born >= LIFE_MS) propsRef.current.onShown(d.item.seq);
       let changed = alive.length !== pillsRef.current.length;
       const p = propsRef.current;
-      if (p.playing && alive.length < MAX && now - lastSpawn.current >= GAP_MS) {
+      const lastEl = box.current?.lastElementChild as HTMLElement | null | undefined;
+      const gap = Math.max(GAP_MS, (((lastEl?.offsetHeight ?? 0) + CLEAR_PX) / RISE) * LIFE_MS);
+      if (p.playing && alive.length < MAX && now - lastSpawn.current >= gap) {
         const item = tail.next();
         if (item) {
           // 최근 두 번 쓴 자리는 피해서
@@ -102,7 +107,7 @@ function ChatRiseImpl({
   }, [tail]);
 
   return (
-    <div aria-live="off" className="pointer-events-none absolute inset-0">
+    <div ref={box} aria-live="off" className="pointer-events-none absolute inset-0">
       {pills.map((p) => (
         <div
           key={p.item.seq}
