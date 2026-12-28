@@ -24,7 +24,7 @@ import { useSignals } from '@/lib/display/useSignals';
 import { useWakeLock } from '@/lib/useWakeLock';
 import type { DisplayState } from '@/types/display';
 
-const CURSOR_FLUSH_MS = 2000;
+const CURSOR_FLUSH_MS = 1000; // 바뀐 것이 있을 때만 보냄. 2026-12-28: 2초 → 1초 (성도 폰 '화면에 나왔어요'가 빨리 뜨게)
 const STATS_CACHE_MS = 10_000; // get_stats 캐시 시간
 const SAFETY_RELOAD_MS = 15_000;
 
@@ -152,7 +152,7 @@ function DisplayLive({ initial }: { initial: DisplayState }) {
   const { connected } = useSignals(onSignal);
 
 
-  // 송출 위치 보고 (2초마다)
+  // 송출 위치 보고 (1초마다)
   // - cursor: 화면에 올라간 최댓값 → 송출 완료 처리 (뒤로 가지 않음)
   // - resume(기도만): 다음 화면으로 넘어가며 지나간 마지막 항목 → 새로고침하면 그다음부터 다시 (반복 중엔 뒤로 갈 수 있음)
   const shownMax = useRef({ prayer: initial.prayer_cursor, chat: initial.chat_cursor });
