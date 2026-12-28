@@ -52,14 +52,14 @@ function GlowTitle({ text, size }: { text: string; size: number }) {
   );
 }
 
-/** 표어: 강조 부분만 금색 + 성경 구절 작게 */
+/** 표어: 큰 제목과 같은 세리프(2026-12-28 목사님 피드백), 강조 부분만 금색 + 성경 구절 작게 */
 function Slogan({ state }: { state: DisplayState }) {
   const s = state.settings;
   const slogan = state.slogan ?? '';
   const hi = (s.slogan_highlight ?? '').trim();
   const idx = hi ? slogan.indexOf(hi) : -1;
   return (
-    <p className="m-0 whitespace-nowrap text-[64px] font-bold leading-[1.15] text-white">
+    <p className="m-0 whitespace-nowrap font-serif text-[66px] font-bold leading-[1.15] text-white" style={{ textShadow: '0 2px 30px rgba(6,5,16,0.7)' }}>
       {idx >= 0 ? (
         <>
           {slogan.slice(0, idx)}
@@ -79,13 +79,13 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
   const url = useJoinUrl();
   return (
     <div className="led-fade absolute inset-0">
-      <div className="absolute flex flex-col items-center gap-[6px]" style={{ left: 260, top: 44, width: 1400 }}>
-        <p className="m-0 text-[24px] font-medium tracking-[0.12em] text-[#CFC6E8]">{yearEvent(state)}</p>
+      <div className="absolute flex flex-col items-center gap-[6px]" style={{ left: 260, top: 30, width: 1400 }}>
+        <p className="m-0 text-[42px] font-semibold leading-[1.3] tracking-[0.06em] text-[#DDD5F0]">{yearEvent(state)}</p>
         <GlowTitle text={eventTitle(state)} size={96} />
       </div>
 
-      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 830 }}>
-        {state.settings.slogan_label && <p className="m-0 text-[26px] font-medium tracking-[0.08em] text-[#C8BFE4]">{state.settings.slogan_label}</p>}
+      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 812 }}>
+        {state.settings.slogan_label && <p className="m-0 text-[40px] font-semibold leading-[1.3] tracking-[0.04em] text-[#DDD5F0]">{state.settings.slogan_label}</p>}
         {state.slogan && <Slogan state={state} />}
       </div>
 
@@ -131,8 +131,8 @@ export function ClosingOverlay({ state, lit }: { state: DisplayState; lit: numbe
   const c = state.counts;
   return (
     <div className="led-fade absolute inset-0">
-      <div className="absolute flex flex-col items-center gap-3" style={{ left: 160, top: 40, width: 1600 }}>
-        <p className="m-0 text-[24px] font-medium tracking-[0.12em] text-[#CFC6E8]">{yearEvent(state)}</p>
+      <div className="absolute flex flex-col items-center gap-3" style={{ left: 160, top: 28, width: 1600 }}>
+        <p className="m-0 text-[42px] font-semibold leading-[1.3] tracking-[0.06em] text-[#DDD5F0]">{yearEvent(state)}</p>
         <p className="m-0 whitespace-nowrap font-serif text-[72px] font-bold leading-[1.15] text-white" style={{ textShadow: '0 2px 30px rgba(6,5,16,0.7)' }}>
           오늘{' '}
           <span className="text-[#FFE6AC]" style={{ textShadow: '0 0 34px rgba(255,196,110,0.6)' }}>
