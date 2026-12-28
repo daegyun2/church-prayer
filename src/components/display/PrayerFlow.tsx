@@ -106,7 +106,7 @@ function PrayerFlowImpl({
       const e = feeder.next();
       if (!e) return false;
       if (f.list.some((c) => c.e.seq === e.seq)) {
-        feeder.pushFront([e]);
+        feeder.defer(e);
         return false;
       }
       f.list.push({ id: f.nextId++, e, ...fit(e.content) });

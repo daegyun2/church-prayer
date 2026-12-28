@@ -90,6 +90,17 @@ export class QueueFeeder {
     }
   }
 
+  /**
+   * 아직 화면에 떠 있어서 지금은 또 올릴 수 없는 항목을 미룬다.
+   * 반복 항목은 반드시 반복 목록으로 → 새 기도가 언제나 먼저 나온다
+   * (2026-12-28: pushFront로 되돌리면 새 항목보다 앞선 replay에 들어가, 기도가 몇 개뿐일 때 새 기도가 계속 막혔다)
+   */
+  defer(entry: FeedEntry) {
+    const { repeat, ...item } = entry;
+    if (repeat) this.repeatList.unshift(item);
+    else this.fresh.unshift(item);
+  }
+
   /** 대기 중인 새 항목 수 (채팅 따라잡기 속도 계산용) */
   backlog(): number {
     return this.fresh.length;
