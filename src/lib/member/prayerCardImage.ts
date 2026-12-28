@@ -148,40 +148,43 @@ function drawSlogan(ctx: CanvasRenderingContext2D, d: CardImageInput, top: numbe
     ctx.fillText(d.sloganLabel, CARD_W / 2, y + 40);
     y += 76;
   }
-  if (d.slogan) {
-    // 강조 부분만 노란색. 폭이 넘치면 글자를 줄인다
-    let size = 62;
-    ctx.font = `800 ${size}px ${SANS}`;
-    while (ctx.measureText(d.slogan).width > CARD_W - PAD * 2 && size > 36) {
-      size -= 2;
-      ctx.font = `800 ${size}px ${SANS}`;
-    }
-    const total = ctx.measureText(d.slogan).width;
-    let x = CARD_W / 2 - total / 2;
+  if (d.slogan || d.sloganVerse) {
+    // 표어 + 성경 구절을 한 줄로 (2026-12-28 목사님 피드백). 표어 강조 부분만 노란색, 폭이 넘치면 함께 줄인다
     const idx = d.sloganHighlight ? d.slogan.indexOf(d.sloganHighlight) : -1;
-    const parts =
-      idx >= 0
-        ? [
-            { t: d.slogan.slice(0, idx), c: '#ffffff' },
-            { t: d.sloganHighlight, c: YELLOW },
-            { t: d.slogan.slice(idx + d.sloganHighlight.length), c: '#ffffff' },
-          ]
-        : [{ t: d.slogan, c: '#ffffff' }];
+    const main = idx >= 0
+      ? [
+          { t: d.slogan.slice(0, idx), c: '#ffffff' },
+          { t: d.sloganHighlight, c: YELLOW },
+          { t: d.slogan.slice(idx + d.sloganHighlight.length), c: '#ffffff' },
+        ]
+      : [{ t: d.slogan, c: '#ffffff' }];
+    let size = 62;
+    const sloganFont = () => `800 ${size}px ${SANS}`;
+    const verseFont = () => `600 ${Math.round(size * 0.62)}px ${SANS}`;
+    const gap = () => (d.slogan && d.sloganVerse ? size * 0.25 : 0);
+    const widths = () => {
+      ctx.font = sloganFont();
+      const m = ctx.measureText(d.slogan).width;
+      ctx.font = verseFont();
+      return m + gap() + ctx.measureText(d.sloganVerse).width;
+    };
+    while (widths() > CARD_W - PAD * 2 && size > 36) size -= 2;
+    let x = CARD_W / 2 - widths() / 2;
     ctx.textAlign = 'left';
-    for (const p of parts) {
+    ctx.font = sloganFont();
+    for (const p of main) {
       if (!p.t) continue;
       ctx.fillStyle = p.c;
       ctx.fillText(p.t, x, y + size);
       x += ctx.measureText(p.t).width;
     }
+    if (d.sloganVerse) {
+      ctx.font = verseFont();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText(d.sloganVerse, x + gap(), y + size);
+    }
     ctx.textAlign = 'center';
     y += size + 24;
-  }
-  if (d.sloganVerse) {
-    ctx.font = `600 38px ${SANS}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.fillText(d.sloganVerse, CARD_W / 2, y + 38);
-    y += 62;
   }
   return y;
 }
@@ -215,26 +218,29 @@ export async function renderPrayerCard(d: CardImageInput): Promise<Blob> {
 
   // 기도 패널: 표어 아래 ~ 나무 수관 위쪽 일부까지 (반투명)
   const panelTop = y + 28;
-  const panelBottomMax = treeTop + (210 - assets.card.y) * (assets.card.imageW / assets.card.w); // 나무 꼭대기(무대 y≈124)와 살짝만 겹치게
+  const panelBottomMax = treeTop + (112 - assets.card.y) * (assets.card.imageW / assets.card.w); // 나무 꼭대기(무대 y≈124) 바로 위까지 → 나무를 가리지 않게
   const panelX = PAD - 30;
   const panelW = CARD_W - panelX * 2;
   const innerW = panelW - 120;
 
-  // 글자 크기: 64px부터 줄여 가며 패널 안에 들어가는 크기 (최소 30px, 그래도 넘치면 패널을 아래로 늘림)
+  // 글자 크기: 64px부터 줄여 가며 나무 위에 다 들어가는 크기로.
+  // 줄바꿈이 많아 40px로도 안 들어가면 줄을 이어 붙여 다시 맞춘다 (100자면 언제나 들어감)
   const headH = 130; // "나의 기도제목" + 구분선
   const padTop = 40; // 구분선 아래
   const padBottom = 50;
   const maxTextH = panelBottomMax - panelTop - headH - padTop - padBottom;
   let size = 64;
   let lines: string[] = [];
-  for (; size >= 30; size -= 2) {
-    ctx.font = `500 ${size}px ${SANS}`;
-    lines = wrap(ctx, d.content, innerW);
-    if (lines.length * size * 1.5 <= maxTextH) break;
-  }
-  size = Math.max(size, 30);
-  ctx.font = `500 ${size}px ${SANS}`;
-  lines = wrap(ctx, d.content, innerW);
+  const fit = (text: string, min: number): boolean => {
+    for (size = 64; size >= min; size -= 2) {
+      ctx.font = `500 ${size}px ${SANS}`;
+      lines = wrap(ctx, text, innerW);
+      if (lines.length * size * 1.5 <= maxTextH) return true;
+    }
+    size = min;
+    return false;
+  };
+  if (!fit(d.content, 40)) fit(d.content.replace(/\s*\n\s*/g, ' '), 30);
   const textH = lines.length * size * 1.5;
   const panelH = headH + padTop + textH + padBottom;
 
