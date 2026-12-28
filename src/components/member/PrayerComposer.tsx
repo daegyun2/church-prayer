@@ -43,38 +43,55 @@ function saveDraft(text: string) {
 /** page_sec = LED에서 카드 4장이 올라가는 시간 */
 const CARDS_PER_PAGE = 4;
 
-/** 내 순서 예상: ⌈(앞 N개 + 내 것) ÷ 4장⌉ × 4장이 올라가는 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
-export function waitText(ahead: number, pageSec: number, perPage: number = CARDS_PER_PAGE): string {
-  if (ahead <= 0) return '곧 화면에 나와요';
-  const pages = Math.ceil((ahead + 1) / Math.max(1, perPage));
-  const min = Math.ceil((pages * pageSec * 1.2) / 60);
-  const lead = `앞에 ${ahead.toLocaleString('ko-KR')}개 · `;
-  if (min <= 1) return `${lead}1분 안에 화면에 나와요`;
-  if (min <= 4) return `${lead}약 ${min}분 뒤 화면에 나와요`;
-  if (min < 10) return `${lead}5분 이상 걸려요`;
-  if (min < 20) return `${lead}10분 이상 걸려요`;
-  if (min < 30) return `${lead}20분 이상 걸려요`;
-  return `${lead}30분 이상 걸려요`;
+/** 이만큼 남으면 카드가 곧 올라온다 → 본당 화면을 보라고 알림 */
+const SOON_AHEAD = 4;
+
+/** 남은 시간 예상: ⌈(앞 N개 + 내 것) ÷ 4장⌉ × 4장이 올라가는 초, 넉넉하게 (×1.2, 5분 넘으면 'N분 이상') */
+export function waitTime(ahead: number, pageSec: number): string {
+  const min = Math.ceil((Math.ceil((ahead + 1) / CARDS_PER_PAGE) * pageSec * 1.2) / 60);
+  if (min <= 1) return '1분 이내';
+  if (min <= 4) return `약 ${min}분`;
+  if (min < 10) return '5분 이상';
+  if (min < 20) return '10분 이상';
+  if (min < 30) return '20분 이상';
+  return '30분 이상';
 }
 
-function statusLine(p: MyPrayer, st: MyPrayerStatus | undefined, r: MyPrayersResult | null): { title: string; desc: string; done?: boolean } {
-  if (p.seq === undefined) return { title: '보내는 중이에요', desc: '인터넷이 연결되면 자동으로 보내 드려요.' };
-  if (!st || !r) return { title: '확인하고 있어요…', desc: '' };
+/** 내 기도 상태 상자: 작은 머리말 + 크게 보이는 한마디 + 설명 */
+interface StatusView {
+  label?: string;
+  big: string;
+  desc?: string;
+  tone: 'wait' | 'soon' | 'plain'; // wait: 테두리 강조 / soon: 꽉 찬 색 / plain: 차분하게
+  done?: boolean;
+}
+
+function statusView(p: MyPrayer, st: MyPrayerStatus | undefined, r: MyPrayersResult | null): StatusView {
+  if (p.seq === undefined) return { big: '보내는 중이에요', desc: '인터넷이 연결되면 자동으로 보내 드려요.', tone: 'plain' };
+  if (!st || !r) return { big: '확인하고 있어요…', tone: 'plain' };
+  const ahead = st.ahead ?? 0;
+  const count = `내 앞에 ${ahead.toLocaleString('ko-KR')}개`;
   switch (st.state) {
     case 'pending':
-      return { title: '담당자 확인 중', desc: '담당자가 확인한 뒤 본당 화면에 나와요.' };
+      return { big: '담당자 확인 중', desc: '담당자가 확인한 뒤 본당 화면에 나와요.', tone: 'plain' };
     case 'waiting':
-      return r.playing
-        ? { title: '화면에 나올 차례를 기다려요', desc: waitText(st.ahead ?? 0, r.page_sec) }
-        : { title: '화면에 나올 차례를 기다려요', desc: `앞에 ${(st.ahead ?? 0).toLocaleString('ko-KR')}개 · 본당 화면이 잠시 쉬고 있어요` };
+      if (!r.playing) return { big: '차례를 기다려요', desc: `${count} · 본당 화면이 잠시 쉬고 있어요`, tone: 'plain' };
+      if (ahead <= SOON_AHEAD) return { label: '이제 곧 내 차례예요', big: '곧 나와요!', desc: '본당 화면을 봐 주세요', tone: 'soon' };
+      return { label: '내 기도가 화면에 나오기까지', big: waitTime(ahead, r.page_sec), desc: `${count}가 남았어요`, tone: 'wait' };
     case 'displayed':
-      return { title: '화면에 나왔어요 🙏', desc: r.repeat ? '다시 돌아올 때 또 나와요.' : '', done: true };
+      return { big: '화면에 나왔어요 🙏', desc: r.repeat ? '다시 돌아올 때 또 나와요.' : undefined, tone: 'plain', done: true };
     case 'private':
-      return { title: '담당자만 보는 기도예요', desc: '본당 화면에는 나오지 않고, 담당자가 함께 기도해요.', done: true };
+      return { big: '담당자만 보는 기도예요', desc: '본당 화면에는 나오지 않고, 담당자가 함께 기도해요.', tone: 'plain', done: true };
     default:
-      return { title: '담당자 확인 중이에요', desc: '' };
+      return { big: '담당자 확인 중이에요', tone: 'plain' };
   }
 }
+
+const TONE: Record<StatusView['tone'], string> = {
+  wait: 'border-2 border-accent bg-white text-accent',
+  soon: 'border-2 border-accent bg-accent text-accent-fg',
+  plain: 'border border-line bg-white text-ink',
+};
 
 function PrayerComposerImpl({
   deviceId,
@@ -282,7 +299,7 @@ function PrayerComposerImpl({
     changeChoice({ name: choice.name, priv: choice.priv });
   }
 
-  const line = mine ? statusLine(mine, myStatus, status) : null;
+  const line = mine ? statusView(mine, myStatus, status) : null;
   const canEdit = open && mine?.seq !== undefined && !!myStatus && myStatus.state !== 'hidden';
   const hidden = myStatus?.state === 'hidden';
   const canReplay = canEdit && myStatus?.can_replay === true;
@@ -386,13 +403,23 @@ function PrayerComposerImpl({
             {justSent && !hidden && <p className="mt-1 text-body text-ink-sub">함께 기도할게요.</p>}
           </div>
 
-          <div className="mt-item rounded-ui border border-line bg-white p-4">
-            <p className={`flex items-center gap-2 text-label-lg font-bold ${line.done ? 'text-accent' : 'text-ink'}`}>
-              {line.done ? <CheckCircleIcon size={22} /> : <ClockIcon size={22} />}
-              {line.title}
+          {/* 언제 나오는지: 내 기도 글과 따로, 가장 크게 (2026-12-28 목사님 피드백: 얼핏 보면 모르고 넘어감) */}
+          <div className={`mt-item rounded-ui px-4 py-4 text-center ${TONE[line.tone]}`}>
+            {line.label && (
+              <p className="flex items-center justify-center gap-2 text-label-lg font-bold">
+                <ClockIcon size={22} />
+                {line.label}
+              </p>
+            )}
+            <p className={`font-bold ${line.label ? 'mt-1 text-[40px] leading-[1.25]' : 'flex items-center justify-center gap-2 text-section'} ${line.done ? 'text-accent' : ''}`}>
+              {!line.label && (line.done ? <CheckCircleIcon size={24} className="shrink-0" /> : <ClockIcon size={24} className="shrink-0" />)}
+              {line.big}
             </p>
-            {line.desc && <p className="mt-1 text-body font-semibold text-ink">{line.desc}</p>}
-            <p className="prewrap mt-4 border-t border-line pt-3 text-body text-ink">{mine.content}</p>
+            {line.desc && <p className={`mt-1 text-body font-semibold ${line.tone === 'soon' ? '' : 'text-ink'}`}>{line.desc}</p>}
+          </div>
+
+          <div className="mt-item rounded-ui border border-line bg-white p-4">
+            <p className="prewrap text-body text-ink">{mine.content}</p>
             <p className="mt-2 text-sub text-ink-sub">
               {mine.namePublic ? `실명 (${name})` : '익명'}
               {mine.contentPublic ? '' : ' · 담당자만 보기'}
