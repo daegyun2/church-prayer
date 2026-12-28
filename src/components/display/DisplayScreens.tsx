@@ -131,8 +131,7 @@ export function ClosingOverlay({ state, lit }: { state: DisplayState; lit: numbe
   const c = state.counts;
   return (
     <div className="led-fade absolute inset-0">
-      <div className="absolute flex flex-col items-center gap-3" style={{ left: 160, top: 28, width: 1600 }}>
-        <p className="m-0 text-[42px] font-semibold leading-[1.3] tracking-[0.06em] text-[#DDD5F0]">{yearEvent(state)}</p>
+      <div className="absolute flex flex-col items-center gap-3" style={{ left: 160, top: 52, width: 1600 }}>
         <p className="m-0 whitespace-nowrap font-serif text-[72px] font-bold leading-[1.15] text-white" style={{ textShadow: '0 2px 30px rgba(6,5,16,0.7)' }}>
           오늘{' '}
           <span className="text-[#FFE6AC]" style={{ textShadow: '0 0 34px rgba(255,196,110,0.6)' }}>
@@ -140,7 +139,7 @@ export function ClosingOverlay({ state, lit }: { state: DisplayState; lit: numbe
           </span>
           의 기도가 <span style={{ color: TITLE_GOLD }}>빛</span>이 되었습니다
         </p>
-        {state.closing_message && <p className="prewrap m-0 mt-1 text-center text-[34px] font-medium leading-snug text-[#EAE4F7]">{state.closing_message}</p>}
+        {state.closing_message && <p className="prewrap m-0 mt-1 text-center text-[42px] font-medium leading-snug text-[#EAE4F7]">{state.closing_message}</p>}
       </div>
 
       {/* 통계 카드: 나무 그림 오른쪽 아래의 생성 도구 표시(✦, 이 화면에서 무대 약 x 1665~1721, y 988~1045)를 가린다 */}
