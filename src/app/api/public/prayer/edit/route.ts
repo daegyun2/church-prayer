@@ -11,6 +11,7 @@ interface EditResult {
   code: string;
   seq?: number;
   status?: string;
+  again?: boolean; // 화면에 나온 뒤 고쳐서 맨 뒤에 다시 줄을 섬
   retry_after?: number;
   max_len?: number;
 }
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
         maxLen: result.max_len,
       });
     }
-    return jsonOk({ code: result.code, seq: result.seq, status: result.status });
+    return jsonOk({ code: result.code, seq: result.seq, status: result.status, again: result.again === true });
   } catch (err) {
     return handleServerError(err);
   }

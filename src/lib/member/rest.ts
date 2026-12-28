@@ -162,6 +162,7 @@ export interface MyPrayerStatus {
   state: MyPrayerState;
   ahead: number | null;
   edited?: boolean;
+  can_replay?: boolean; // '화면에 한 번 더 보기'를 누를 수 있음 (화면에 나왔고 아직 안 눌렀음)
 }
 export interface MyPrayersResult {
   items: MyPrayerStatus[];

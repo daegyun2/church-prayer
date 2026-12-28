@@ -2,7 +2,7 @@
 
 // 기도제목 쓰기 + 보낸 뒤 내 기도 (2026-12-24 재구성: 줄 서서 한 손으로, 기기당 1개)
 // - 아직 안 보냈으면: 큰 쓰기 칸. 실명/익명 + 보내기는 화면 아래 고정(엄지 위치, 자판이 올라오면 자판 위)
-// - 보냈으면: 쓰기 칸 대신 내 기도 + 순서 + [고치기](접수 중이면 화면에 나온 뒤에도) + [내 기도카드 저장]
+// - 보냈으면: 쓰기 칸 대신 내 기도 + 순서 + [고치기](접수 중이면 화면에 나온 뒤에도) + [화면에 한 번 더 보기](나온 뒤 1번) + [내 기도카드 저장]
 // - 쓰던 글과 선택은 바뀔 때마다 바로 이 폰에 저장 → 화면을 끄거나 나갔다 와도 그대로
 // 상태는 이 컴포넌트 안에만 둔다 → 댓글·기도 카드가 갱신돼도 다시 그려지지 않는다
 
@@ -103,6 +103,7 @@ function PrayerComposerImpl({
   const [choice, setChoice] = useState<Choice>({ name: 'public', priv: false });
   const [editing, setEditing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [replaying, setReplaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSent, setJustSent] = useState(false);
   const sendingRef = useRef(false);
@@ -226,12 +227,12 @@ function PrayerComposerImpl({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ participantId: deviceId, seq: mine.seq, content: text, namePublic: choice.name === 'public', contentPublic: !choice.priv }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; status?: string; retryAfter?: number; maxLen?: number };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string; status?: string; again?: boolean; retryAfter?: number; maxLen?: number };
       if (res.ok && data.ok) {
         updateMyPrayer(mine.id, { content: text.trim(), namePublic: choice.name === 'public', contentPublic: !choice.priv });
         stopEditing();
         setEditCount((n) => n + 1);
-        onToast(data.status === 'pending' ? '고친 기도를 보냈어요. 담당자가 확인한 뒤 화면에 나와요.' : '기도를 고쳤어요.');
+        onToast(data.status === 'pending' ? '고친 기도를 보냈어요. 담당자가 확인한 뒤 화면에 나와요.' : data.again ? '기도를 고쳤어요. 화면에 한 번 더 나와요.' : '기도를 고쳤어요.');
       } else {
         if (data.code === 'no_consent') onNeedConsent();
         if (data.code === 'not_editable') stopEditing();
@@ -243,6 +244,27 @@ function PrayerComposerImpl({
     } finally {
       sendingRef.current = false;
       setSending(false);
+    }
+  }
+
+  /** 화면에 한 번 더 보기: 맨 뒤에 다시 줄을 선다 (기도 하나에 1번) */
+  async function replay() {
+    if (!mine || mine.seq === undefined || replaying) return;
+    setReplaying(true);
+    try {
+      const res = await fetch('/api/public/prayer/replay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participantId: deviceId, seq: mine.seq }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; code?: string };
+      if (data.code === 'no_consent') onNeedConsent();
+      onToast(res.ok && data.ok ? '한 번 더 보여 드릴게요. 순서를 확인해 주세요.' : messageForCode(data.code ?? 'server_error'));
+      setEditCount((n) => n + 1); // 순서 다시 확인
+    } catch {
+      onToast(messageForCode('network'));
+    } finally {
+      setReplaying(false);
     }
   }
 
@@ -263,6 +285,7 @@ function PrayerComposerImpl({
   const line = mine ? statusLine(mine, myStatus, status) : null;
   const canEdit = open && mine?.seq !== undefined && !!myStatus && myStatus.state !== 'hidden';
   const hidden = myStatus?.state === 'hidden';
+  const canReplay = canEdit && myStatus?.can_replay === true;
 
   return (
     <section ref={sectionRef} aria-labelledby="prayer-title" className="scroll-mt-4 pb-section pt-6">
@@ -377,6 +400,17 @@ function PrayerComposerImpl({
           </div>
 
           <div className="mt-item flex flex-col gap-2">
+            {canReplay && (
+              <button
+                type="button"
+                onClick={replay}
+                disabled={replaying}
+                className="flex h-btn items-center justify-center gap-2 rounded-ui border border-accent bg-white text-label-lg font-bold text-accent disabled:opacity-50"
+              >
+                <ClockIcon size={20} />
+                {replaying ? '보내는 중…' : '화면에 한 번 더 보기'}
+              </button>
+            )}
             {canEdit && (
               <button
                 type="button"

@@ -30,7 +30,7 @@
 | 승인 모드 송출 순서 | **승인한 순서** (`approved_seq`) |
 | 자동 모드 송출 순서 | 서버 접수 순서 (자동 모드에서는 INSERT 시점에 `approved_seq` 부여) |
 | 기도제목 글자 수 | **최대 100자** (줄바꿈 포함, 2026-12-24 목사님 피드백: 500 → 100. 서버 `submit_prayer`·`edit_prayer`가 설정값과 관계없이 100자 넘으면 거절). 채팅 최대 100자(설정으로 변경 가능) |
-| 기도제목 개수 | **기기당 1개** (2026-12-24). 서버(`submit_prayer`)에서 막는다. 고치기(`edit_prayer`)는 접수 중이면 **화면에 나온 뒤에도 가능**(2026-12-24 사용자 결정), 순서는 그대로. 고친 글이 금칙어·개인정보에 걸리거나 승인 모드면 승인 대기로 돌아감. 숨김·삭제된 기도도 다시 쓸 수 없음 |
+| 기도제목 개수 | **기기당 1개** (2026-12-24). 서버(`submit_prayer`)에서 막는다. 고치기(`edit_prayer`)는 접수 중이면 **화면에 나온 뒤에도 가능**(2026-12-24 사용자 결정). 나오기 전에 고치면 순서 그대로, **나온 뒤에 고치면 한 번은 맨 뒤에 다시 줄을 섬**, 폰의 **[화면에 한 번 더 보기]**도 나온 뒤 1번(`replay_prayer`, 2026-12-28 사용자 결정). 고친 글이 금칙어·개인정보에 걸리거나 승인 모드면 승인 대기로 돌아감. 숨김·삭제된 기도도 다시 쓸 수 없음 |
 | 기도응답 기록 `/my` | **이번 행사에서는 끔** (2026-12-24). 코드는 두고 `settings.member_enabled`(기본 `false`)로 끈다. 꺼져 있으면 관리자 설정의 켜기 칸도 숨긴다(다시 켤 때는 DB에서 `true`로). 꺼지면 링크·동의 문구·안내에서 빠지고 `/api/member/*`는 404 |
 | LED 화면 | **16:9, 1920×1080 무대 기준** → 실제 해상도에 `transform: scale()`로 맞춤 |
 | 사용자 식별 | 회원가입 없음. 기기 UUID(localStorage) + 이름(최초 1회 입력) |
@@ -138,7 +138,7 @@
 
 - `submit_prayer(p_event_slug, p_participant_id, p_name, p_content, p_name_public, p_content_public, p_client_request_id)`
   - 검증: 접수 오픈 여부, 차단 여부, 동의 여부, 길이 1~500, **기기당 1개**(참가자 행 잠금 뒤 확인, 이미 있으면 `already_sent` + 기존 기도 반환. 2026-12-24에 10초 속도 제한 대신)
-- `edit_prayer(p_event_slug, p_participant_id, p_seq, p_content, p_name_public, p_content_public)`: 본인 기도 + `pending`·`approved`(숨김·삭제는 `not_editable`). 자동 모드에서 문제없으면 `approved_seq`·송출 상태 유지, LED가 받아 둔 글은 `get_display_queue`의 `updated`로 바뀜, 3초 속도 제한, 금칙어 다시 검사, `edited_at`·`edit_count`. 관리자 카드에 '본인이 고침' 표시
+- `edit_prayer(p_event_slug, p_participant_id, p_seq, p_content, p_name_public, p_content_public)`: 본인 기도 + `pending`·`approved`(숨김·삭제는 `not_editable`). 자동 모드에서 문제없으면 `approved_seq`·송출 상태 유지(단, 이미 나온 글은 `edit_replayed`가 거짓일 때 한 번 새 번호로 다시 줄을 서고 옛 번호는 `prev_approved_seq`에 남겨 떠 있는 카드가 사라지지 않게 함), LED가 받아 둔 글은 `get_display_queue`의 `updated`로 바뀜, 3초 속도 제한, 금칙어 다시 검사, `edited_at`·`edit_count`. 관리자 카드에 '본인이 고침' 표시
   - `client_request_id` 중복이면 **기존 행을 그대로 반환**(에러 아님) → 재전송 중복 방지
   - 금칙어/개인정보 패턴 → `flagged=true`, `flag_reasons` 기록
   - moderation이 `auto`이고 flagged가 아니면 바로 `approved` + `approved_seq` 부여, 아니면 `pending`
