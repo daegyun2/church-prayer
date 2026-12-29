@@ -108,7 +108,7 @@
       "event_name": "송구영신예배", "church_name": "첨단겨자씨교회"
     }
     ```
-  - **화면 문구 매핑 (2026-12-21 결정)**: 큰 세리프 제목 = `events.title`("복음의 빛, 기도의 빛") / 그 아래 accent(LED는 금색 `warm-400`) 한 줄 = `events.slogan`(교회 표어) /
+  - **화면 문구 매핑 (2026-12-21 결정)**: 큰 세리프 제목 = `events.title`("복음의 빛, 기도의 빛") / 그 아래 accent 한 줄(폰만, LED에는 없음) = `events.slogan`(교회 표어) /
     맨 위 작은 줄 = `"{church_name} · {year} {event_name}"`. 탭 제목 `"{title} · {church_name}"`, 개인정보 동의 "수집 주체: {church_name}",
     LED 왼쪽 위 `"{church_name} {year} {event_name}"`, 마무리 화면 하단 `"{church_name} · {title}"`, 엑셀 파일명 `{year}_{church_name}_{event_name}_{종류}.xlsx`. 조합 함수는 `src/lib/eventText.ts`
   - `display_mode`: `guide`(접속 안내) | `live`(기도 70% + 채팅 30%) | `closing`(마무리). 합심기도(`prayer_full`)와 글자 크기·속도 설정은 2026-12-24 없앰(DB 기본값에는 남아 있지만 쓰지 않음)
@@ -190,7 +190,7 @@
 ### 5-2. LED `/display` (16:9, 어두운 예배당)
 
 - 1920×1080 고정 무대를 화면에 맞게 `scale` (레터박스 허용). 전체 화면 버튼 + **Wake Lock**(church-cafe `useWakeLock.ts`)
-- **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(새 그림 세트: `tree-night.png` 기본·`tree-night-glow.png`·`tree-night-bulbs.png`, `scripts/tree-assets.mjs`로 화면용 자료 생성), 실시간은 나무 전체를 오른쪽에 줄여 놓고 왼쪽 위 큰 숫자 + 위로 흐르는 기도 카드 4줄, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 하나씩 올라가는 알약(최대 5개). 표어는 접속 안내에만
+- **2026-12-24 나무 그림 개편 (기준 `docs/design/led-live-reference.html`·`led-guide-reference.html`, 디자인은 DESIGN.md 'LED' 절)**: 모든 모드가 같은 나무 그림(새 그림 세트: `tree-night.png` 기본·`tree-night-glow.png`·`tree-night-bulbs.png`, `scripts/tree-assets.mjs`로 화면용 자료 생성), 실시간은 나무 전체를 오른쪽에 줄여 놓고 왼쪽 위 큰 숫자 + 위로 흐르는 기도 카드 4줄, 오른쪽 위 QR, 응원 댓글은 나무 아래에서 하나씩 올라가는 알약(최대 5개). 표어는 LED에 넣지 않음(2026-12-29 사용자 요청, 폰·기도카드에만)
 - 모드: `guide`(QR + 참여 방법) | `live` | `closing`("오늘 N개의 기도가 빛이 되었습니다" + 참여 인원·접수 건수·마무리 메시지)
 - **기도제목과 채팅은 대기열과 렌더 루프를 완전히 분리**. 채팅이 폭주해도 기도 송출에 영향이 없어야 한다
 - **기도: 카드 세로 4줄이 위로 계속 흐름** (2026-12-25 사용자 요청, 이전: 2×2 화면 교체). `prayer_page_sec` = 4장이 올라가는 시간(관리자 '기도 카드 올라가는 속도': 느리게 20 / 보통 12 / 빠르게 8초, 직접 4~60초). **카드 크기 고정**, 안 들어가면 글자만 축소, 줄바꿈이 많은 글은 LED에서만 이어 붙임. 카드가 완전히 보이면 커서, 위로 지나가면 resume 보고

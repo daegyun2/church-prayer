@@ -147,7 +147,7 @@ function MetaForm({
           <input className={input} type="number" min={2000} max={2100} value={year} onChange={(e) => setYear(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub">
-          표어 머리말 (LED 왼쪽 위)
+          표어 머리말 (기도카드 이미지에 나와요)
           <input className={input} value={sloganLabel} maxLength={30} onChange={(e) => setSloganLabel(e.target.value)} placeholder="2027년 표어" />
         </label>
         <label className="flex flex-col gap-1 text-[14px] text-ink-sub md:col-span-2">

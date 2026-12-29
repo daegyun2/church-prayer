@@ -9,7 +9,6 @@ import { QrSvg } from '@/components/display/QrSvg';
 import { eventTitle, yearEvent } from '@/lib/eventText';
 import type { DisplayState } from '@/types/display';
 
-export const GOLD = '#F2C76B';
 const TITLE_GOLD = '#F6C65B';
 
 function previewParam(name: string): number | null {
@@ -52,29 +51,7 @@ function GlowTitle({ text, size }: { text: string; size: number }) {
   );
 }
 
-/** 표어: 큰 제목과 같은 세리프(2026-12-28 목사님 피드백), 강조 부분만 금색 + 성경 구절 작게 */
-function Slogan({ state }: { state: DisplayState }) {
-  const s = state.settings;
-  const slogan = state.slogan ?? '';
-  const hi = (s.slogan_highlight ?? '').trim();
-  const idx = hi ? slogan.indexOf(hi) : -1;
-  return (
-    <p className="m-0 whitespace-nowrap font-serif text-[66px] font-bold leading-[1.15] text-white" style={{ textShadow: '0 2px 30px rgba(6,5,16,0.7)' }}>
-      {idx >= 0 ? (
-        <>
-          {slogan.slice(0, idx)}
-          <span style={{ color: GOLD }}>{hi}</span>
-          {slogan.slice(idx + hi.length)}
-        </>
-      ) : (
-        slogan
-      )}
-      {s.slogan_verse && <span className="ml-4 text-[38px] font-medium text-[#D8D0EE]">{s.slogan_verse}</span>}
-    </p>
-  );
-}
-
-/** 접속 안내: 위 가운데 행사·제목, 왼쪽 아래 표어(교회 이름은 표어 머리말에), 오른쪽 아래 큰 QR */
+/** 접속 안내: 위 가운데 행사·제목, 오른쪽 아래 큰 QR (2026-12-29 왼쪽 아래 표어 뺌) */
 export function GuideOverlay({ state }: { state: DisplayState }) {
   const url = useJoinUrl();
   return (
@@ -82,11 +59,6 @@ export function GuideOverlay({ state }: { state: DisplayState }) {
       <div className="absolute flex flex-col items-center gap-[6px]" style={{ left: 260, top: 30, width: 1400 }}>
         <p className="m-0 text-[42px] font-semibold leading-[1.3] tracking-[0.06em] text-[#DDD5F0]">{yearEvent(state)}</p>
         <GlowTitle text={eventTitle(state)} size={96} />
-      </div>
-
-      <div className="absolute flex flex-col gap-2" style={{ left: 80, top: 812 }}>
-        {state.settings.slogan_label && <p className="m-0 text-[40px] font-semibold leading-[1.3] tracking-[0.04em] text-[#DDD5F0]">{state.settings.slogan_label}</p>}
-        {state.slogan && <Slogan state={state} />}
       </div>
 
       {/* QR 상자가 나무 그림 오른쪽 아래의 생성 도구 표시(✦, 무대 약 x 1806~1874, y 966~1034)를 가린다 */}
